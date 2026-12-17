@@ -4,7 +4,7 @@ STAMP = int(time.time())
 here = os.path.dirname(os.path.abspath(__file__)); os.chdir(here)
 r = lambda f: open(f, encoding='utf8').read()
 verses = json.load(open('verses.json', encoding='utf8'))
-data = r('data.js') + r('data3.js') + r('data4.js') + r('data5.js')
+data = r('data.js') + r('data3.js') + r('data4.js') + r('data5.js') + r('data7.js') + r('data6.js')
 for ref in set(re.findall(r'"((?:[1-3][A-Z]{2}|[A-Z]{3}) \d+:\d+)"', data)):
     assert ref in verses, 'Versículo faltando em verses.json: ' + ref
 font = base64.b64encode(open('fredoka.woff2', 'rb').read()).decode()
@@ -27,6 +27,8 @@ html = f'''<!DOCTYPE html>
 {r('data4.js')}
 {r('avatar.js')}
 {r('data5.js')}
+{r('data7.js')}
+{r('data6.js')}
 const VERSES={json.dumps(verses, ensure_ascii=False)};
 {r('scenes.js')}
 {r('app2.js')}

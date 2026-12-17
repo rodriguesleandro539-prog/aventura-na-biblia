@@ -28,6 +28,7 @@ if (st.big && st.big.n !== BIG.C * BIG.R) { st.big = { i: st.big.i || 0, placed:
  st.mem = st.mem || {}; st.vers = st.vers || {};
  st.ctl = Object.assign({ limitWd: st.limit ?? 30, limitWe: st.limit ?? 45, from: 7, to: 21, hours: false, pauseEvery: 0, pauseLen: 5, pin: null, rec: null, tamper: [], hist: {} }, st.ctl || {});
  st.day = st.day || {}; st.exam = st.exam || {}; st.learn = st.learn || {};
+ for (const k in st.exam) { const v = +st.exam[k]; st.exam[k] = v >= 1 && v <= 3 ? Math.floor(v) : 0; if (!st.exam[k]) delete st.exam[k]; }
 }
 ensure();
 
@@ -204,7 +205,7 @@ function harder(c0, t) { return Object.assign({}, c0, { t: Math.max(8, c0.t - t 
 // ---------- mapa ----------
 function unlockedIdx() { return Math.max(1, STORIES.filter(s => st.stories[s.id]).length); }
 // ---------- ilhas ----------
-const islUnlocked = k => k === 0 || (st.exam[ISLANDS[k - 1].id] || 0) >= 1;
+const islUnlocked = k => k === 0 || (st.exam[ISLANDS[k - 1].id] || 0) >= 1 || ISLANDS[k].stories.some(id => st.stories[id]);
 const islStories = isl => isl.stories.map(id => STORIES.find(s => s.id === id));
 const phaseOpen = (isl, j) => j === 0 || !!st.stories[isl.stories[j - 1]] || !!st.stories[isl.stories[j]];
 const examOpen = isl => isl.stories.every(id => st.stories[id]);
@@ -213,7 +214,7 @@ const heavenOpen = () => (st.exam[ISLANDS[ISLANDS.length - 1].id] || 0) >= 1;
 let curIsl = null;
 function mapScreen() {
  if (!st.name) return onboarding();
- const n = ISLANDS.length, gap = 170, top = 330, H = top + n * gap + 100;
+ const n = ISLANDS.length, gap = 165, top = 330, H = top + n * gap + 100;
  const xs = [50, 26, 50, 74], pts = ISLANDS.map((_, i) => [xs[i % 4], H - 120 - i * gap]), goal = [50, 150], all = pts.concat([goal]);
  let d = `M${all[0][0]} ${all[0][1]}`; for (let i = 1; i < all.length; i++) { const [x0, y0] = all[i - 1], [x1, y1] = all[i], g = (y0 - y1) * .5; d += ` C${x0} ${y0 - g} ${x1} ${y1 + g} ${x1} ${y1}`; }
  let cur = 0; while (cur < n - 1 && islUnlocked(cur + 1)) cur++;
