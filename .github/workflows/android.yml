@@ -24,39 +24,25 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Instalar dependências
-        run: npm ci
-
-      - name: Montar o jogo (www/index.html)
-        run: python3 src/build.py
-
-      - name: Copiar o jogo para o projeto Android
-        run: npx cap sync android
-
-      - name: Aceitar licenças do Android SDK
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-
-      - name: Preparar a chave de assinatura (se existir)
+      - name: Montar e compilar
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
-          else
-            echo "Sem chave: o pacote para a Play Store sai sem assinatura. Veja o README."
-          fi
-
-      - name: Compilar
-        working-directory: android
-        env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
+        run: bash scripts/ci.sh 2>&1 | tee ci.log; exit ${PIPESTATUS[0]}
+
+      - name: Salvar o relatório de erro (branch ci-logs)
+        if: failure()
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug bundleRelease --no-daemon
+          git config user.name "ci"; git config user.email "ci@local"
+          cp ci.log /tmp/ci.log 2>/dev/null || echo "Falhou antes do passo de compilar" > /tmp/ci.log
+          git checkout --orphan ci-logs
+          git rm -rf --cached . > /dev/null
+          tail -c 200000 /tmp/ci.log > ci.log
+          git add ci.log && git commit -m "log run ${{ github.run_number }}" > /dev/null
+          git push -f origin ci-logs
 
       - name: Guardar o APK de teste
         uses: actions/upload-artifact@v4
