@@ -55,7 +55,12 @@ h1,h2,h3{font-weight:700;margin:6px 0}
 .opts button.on{border-color:var(--gold);background:#fff8e1}
 .av button{font-size:30px;padding:6px 9px}
 /* mapa */
-.map{position:relative;margin:0 -14px}
+.map{position:relative;margin:-12px -14px 0;background:linear-gradient(0deg,#4fae3a 0,#8be26a 22%,#bff0a0 40%,#a6ecff 55%,#d8f5ff 75%,#fff6d6 88%,#ffe08a 100%)}
+.heaven{position:absolute;left:0;right:0;top:0;height:330px;background:radial-gradient(ellipse at 50% 140px,rgba(255,255,255,.95) 0,rgba(255,240,180,.7) 30%,transparent 65%);pointer-events:none}
+.heaven span{position:absolute;font-size:44px;opacity:.95}
+.ball.gate{width:110px;height:110px;font-size:56px;background:radial-gradient(#fff,#ffe066);border-color:#fff;box-shadow:0 0 0 10px rgba(255,255,255,.5),0 0 40px 20px rgba(255,224,102,.8),0 7px 0 #c9951c}
+.nd.goal .nm{font-size:16px;background:#fff8dc;border:2px solid var(--gold)}
+.start{position:absolute;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.25);color:#fff;border-radius:12px;padding:4px 12px;font-weight:600;white-space:nowrap}
 .path{position:absolute;inset:0;width:100%;height:100%}
 .path .p1{fill:none;stroke:#e9c77b;stroke-width:16;vector-effect:non-scaling-stroke;stroke-linecap:round}
 .path .p2{fill:none;stroke:#fff3c4;stroke-width:4;stroke-dasharray:2 14;vector-effect:non-scaling-stroke;stroke-linecap:round}

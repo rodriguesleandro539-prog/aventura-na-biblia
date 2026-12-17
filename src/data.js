@@ -294,6 +294,7 @@ const BOOKS = [
 ["REV","Apocalipse","pro","Jesus vence, e Deus fará novos céus e nova terra."]];
 
 // Versículos do dia (o texto é preenchido no build a partir da Bíblia Livre)
+// Versículos usados no mapa (o Céu): "JHN 14:2", "REV 21:4"
 const DAILY = ["PSA 23:1","PRO 3:5","JHN 3:16","PHP 4:13","JOS 1:9","PSA 119:105","MAT 19:14","1JN 4:8","EPH 6:1","PSA 136:1","ISA 41:10","JHN 14:6","PSA 56:3","JHN 15:12","1JN 1:9","ROM 8:28","MAT 6:33","PSA 118:24","LUK 19:10","EXO 20:12","PSA 46:1","GEN 1:31"];
 
 // Quebra-cabeças (cada um usa a cena de uma história)

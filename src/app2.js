@@ -112,16 +112,26 @@ function daily() {
 function unlockedIdx() { let i = 0; while (i < STORIES.length && st.stories[STORIES[i].id]) i++; return i; }
 function mapScreen() {
  if (!st.name) return onboarding();
- const u = unlockedIdx(), n = STORIES.length, gap = 150, H = 150 + n * gap;
- const xs = [50, 76, 50, 24], pts = STORIES.map((_, i) => [xs[i % 4], 120 + i * gap]);
- let d = `M${pts[0][0]} ${pts[0][1]}`; for (let i = 1; i < n; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; d += ` C${x0} ${y0 + gap * .5} ${x1} ${y1 - gap * .5} ${x1} ${y1}`; }
- const deco = ['🌳', '⛰️', '🌴', '☁️', '🌷', '🐑', '🏠', '🌾', '🌲', '🦋', '🐦', '🌻'];
- const r = rng(9); let dec = ''; for (let i = 0; i < n * 2; i++) { const y = 40 + r() * (H - 80), side = i % 2; const x = side ? 84 + r() * 10 : 2 + r() * 10; dec += `<span class="deco" style="left:${x}%;top:${y}px;font-size:${22 + r() * 18}px">${deco[i % deco.length]}</span>`; }
- shell(`<div class="map" style="height:${H}px"><svg class="path" viewBox="0 0 100 ${H}" preserveAspectRatio="none"><path d="${d}" class="p1"/><path d="${d}" class="p2"/></svg>${dec}
+ // o caminho começa embaixo (Terra) e termina no alto (o Céu)
+ const u = unlockedIdx(), n = STORIES.length, gap = 150, top = 330, H = top + n * gap + 140;
+ const xs = [50, 24, 50, 76], pts = STORIES.map((_, i) => [xs[i % 4], H - 110 - i * gap]), goal = [50, 150];
+ const all = pts.concat([goal]);
+ let d = `M${all[0][0]} ${all[0][1]}`; for (let i = 1; i < all.length; i++) { const [x0, y0] = all[i - 1], [x1, y1] = all[i], g = (y0 - y1) * .5; d += ` C${x0} ${y0 - g} ${x1} ${y1 + g} ${x1} ${y1}`; }
+ const earth = ['🌳', '⛰️', '🌴', '🌷', '🐑', '🏠', '🌾', '🌲', '🦋', '🌻', '🐄', '🪨'], sky = ['☁️', '🕊️', '☁️', '🐦', '☁️', '🌈'];
+ const r = rng(9); let dec = ''; for (let i = 0; i < n * 2; i++) { const y = top + 20 + r() * (H - top - 60), side = i % 2, x = side ? 84 + r() * 10 : 2 + r() * 10, hi = y < H * .5; dec += `<span class="deco" style="left:${x}%;top:${y}px;font-size:${22 + r() * 18}px">${hi ? sky[i % sky.length] : earth[i % earth.length]}</span>`; }
+ const done = u >= n;
+ shell(`<div class="map" style="height:${H}px"><div class="heaven"><span style="left:6%;top:40px">☁️</span><span style="left:76%;top:20px">☁️</span><span style="left:14%;top:210px">✨</span><span style="left:80%;top:200px">✨</span><span style="left:60%;top:260px">☁️</span><span style="left:20%;top:280px">☁️</span></div>
+ <svg class="path" viewBox="0 0 100 ${H}" preserveAspectRatio="none"><path d="${d}" class="p1"/><path d="${d}" class="p2"/></svg>${dec}
+ <div class="nd goal ${done ? 'cur' : ''}" style="left:50%;top:${goal[1]}px">${done ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball gate" id="goal"><span>${done ? '🏰' : '✨'}</span></button><div class="nm">O Céu — a chegada!</div></div>
  ${STORIES.map((s, i) => { const rr = st.stories[s.id], lock = i > u, cur = i === u; return `<div class="nd ${lock ? 'lock' : ''} ${cur ? 'cur' : ''} ${rr ? 'done' : ''}" style="left:${pts[i][0]}%;top:${pts[i][1]}px">${cur ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball" data-i="${i}"><span>${lock ? '🔒' : s.emoji}</span></button><div class="nm">${i + 1}. ${s.title}</div><div class="stars">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : ''}</div></div>`; }).join('')}
- <div class="soon" style="top:${H - 40}px">Mais fases em breve! 🚧</div></div>`, 'map');
- $$('.ball').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (i > u) { toast('🔒 Termine a fase anterior para liberar!'); beep('no'); return; } beep('tap'); levelSheet(STORIES[i]); });
- const c = $('.nd.cur'); if (c && u > 1) setTimeout(() => c.scrollIntoView({ block: 'center' }), 50);
+ <div class="soon" style="top:${pts[n - 1][1] - 95}px">🚧 Mais fases chegando!</div><div class="start" style="top:${H - 36}px">🏁 Início da jornada</div></div>`, 'map');
+ $$('.ball[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (i > u) { toast('🔒 Termine a fase anterior para liberar!'); beep('no'); return; } beep('tap'); levelSheet(STORIES[i]); });
+ $('#goal').onclick = () => { beep('tap');
+  if (!done) { modal(`<div class="big">☁️✨</div><h2>O Céu</h2><p>Esse é o fim da jornada! Complete todas as fases para chegar lá.</p><p><b>Faltam ${n - u} fase${n - u > 1 ? 's' : ''}.</b></p><div class="verse">“${esc(VERSES['JHN 14:2'])}”<cite>${refLabel('JHN 14:2')} · Bíblia Livre</cite></div><button class="btn" data-close>Vamos continuar!</button>`); return; }
+  const first = !st.heaven; if (first) { st.heaven = 1; st.coins += 200; save(); renderTop(); }
+  beep('win'); confetti(); modal(`<div class="stage">${body()}</div><h2>Você chegou ao Céu! 🏰</h2><p>Parabéns, ${esc(st.name)}! Você completou toda a jornada pela Bíblia.</p>${first ? '<div class="reward pop">🪙 +200 moedas</div>' : ''}<div class="verse">“${esc(VERSES['REV 21:4'])}”<cite>${refLabel('REV 21:4')} · Bíblia Livre</cite></div><button class="btn" data-close>Amém! 🙌</button>`);
+ };
+ const c = $('.nd.cur'); if (c) setTimeout(() => c.scrollIntoView({ block: 'center' }), 30);
  daily();
 }
 function levelSheet(s) {
