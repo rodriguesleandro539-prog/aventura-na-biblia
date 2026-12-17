@@ -27,7 +27,7 @@ function ensure() {
 if (st.big && st.big.n !== BIG.C * BIG.R) { st.big = { i: st.big.i || 0, placed: [], n: BIG.C * BIG.R }; }
  st.mem = st.mem || {}; st.vers = st.vers || {};
  st.ctl = Object.assign({ limitWd: st.limit ?? 30, limitWe: st.limit ?? 45, from: 7, to: 21, hours: false, pauseEvery: 0, pauseLen: 5, pin: null, rec: null, tamper: [], hist: {} }, st.ctl || {});
- st.day = st.day || {};
+ st.day = st.day || {}; st.exam = st.exam || {}; st.learn = st.learn || {};
 }
 ensure();
 
@@ -117,13 +117,20 @@ function keypad(title, sub, len, onDone, extra = '') {
  $$('[data-k]').forEach(btn => btn.onclick = () => { const k = btn.dataset.k; if (k === '⌫') v = v.slice(0, -1); else if (k === 'OK') { if (v.length === len) { const x = v; v = ''; draw(); onDone(x); } } else if (v.length < len) { v += k; if (v.length === len) { draw(); const x = v; v = ''; setTimeout(() => { draw(); onDone(x); }, 120); return; } } draw(); });
 }
 const shakePin = () => { const e = $('#pb'); if (e) { e.classList.add('shake'); setTimeout(() => e && e.classList.remove('shake'), 400); } };
+const QUESTIONS = ['Qual o nome do seu primeiro professor ou professora?', 'Em que cidade você nasceu?', 'Qual o nome da sua avó (mãe da sua mãe)?', 'Qual era o nome do seu primeiro animal de estimação?', 'Qual o nome da rua onde você morou na infância?', 'Qual a sua comida favorita?'];
+const normAns = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+function setupQuestion(ok) {
+ let q = st.ctl.q ?? 0;
+ modal(`<div class="big">🔐</div><h2>Pergunta de segurança</h2><p>Se um dia esquecer o PIN, é só responder esta pergunta. Escolha uma que a criança <b>não saiba</b> a resposta.</p><div class="qlist">${QUESTIONS.map((t, k) => `<button data-q="${k}" class="${k === q ? 'on' : ''}">${t}</button>`).join('')}</div><input class="inp" id="qa" placeholder="Sua resposta" maxlength="40"><button class="btn green" id="qok">Salvar</button>`, false);
+ $$('[data-q]').forEach(b => b.onclick = () => { q = +b.dataset.q; $$('[data-q]').forEach(x => x.classList.toggle('on', x === b)); });
+ $('#qok').onclick = () => { const v = normAns($('#qa').value); if (v.length < 2) { toast('Escreva a resposta.'); return; } st.ctl.q = q; st.ctl.ans = v; delete st.ctl.rec; save(); closeModal(); toast('✅ PIN e pergunta de segurança salvos!'); ok && ok(); };
+}
 function setupPin(ok, change) {
  keypad(change ? 'Novo PIN' : 'Crie o PIN dos responsáveis', 'Escolha 4 números que só os adultos saibam. Ele protege o tempo de tela e as configurações.', 4, p1 => {
   keypad('Confirme o PIN', 'Digite os mesmos 4 números de novo.', 4, p2 => {
    if (p1 !== p2) { toast('Os PINs não são iguais. Tente de novo.'); setupPin(ok, change); return; }
-   st.ctl.pin = p1; if (!st.ctl.rec || !change) st.ctl.rec = Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join(''); save();
-   modal(`<div class="big">📝</div><h2>Anote o código de recuperação</h2><p>Se esquecer o PIN, use este código para criar outro. Guarde num lugar que a criança não veja.</p><div class="reccode">${st.ctl.rec}</div><button class="btn green" id="okr">Já anotei</button>`, false);
-   $('#okr').onclick = () => { closeModal(); ok && ok(); };
+   st.ctl.pin = p1; save();
+   if (change && st.ctl.ans) { closeModal(); toast('✅ PIN trocado!'); ok && ok(); } else setupQuestion(ok);
   });
  });
 }
@@ -135,7 +142,7 @@ function parentGate(ok) {
   st.ctl.fails = (st.ctl.fails || 0) + 1; beep('no'); shakePin();
   if (st.ctl.fails >= 5) { st.ctl.fails = 0; st.ctl.lockUntil = Date.now() + 60e3; logTamper('5 tentativas erradas de PIN'); save(); closeModal(); toast('Muitas tentativas. Aguarde 1 minuto.'); }
  }, `<button class="btn ghost" id="forgot">Esqueci o PIN</button>`);
- $('#forgot').onclick = () => { modal(`<div class="big">🔑</div><h2>Recuperar o PIN</h2><p>Digite o código de recuperação que você anotou.</p><input class="inp" id="rc" maxlength="6" autocapitalize="characters" style="text-transform:uppercase"><button class="btn green" id="rcok">Continuar</button><button class="btn ghost" data-close>Cancelar</button>`); $('#rcok').onclick = () => { if ($('#rc').value.trim().toUpperCase() === st.ctl.rec) { closeModal(); setupPin(ok, true); } else { toast('Código incorreto.'); beep('no'); } }; };
+ $('#forgot').onclick = () => { if (!st.ctl.ans) { modal(`<div class="big">🔑</div><h2>Recuperar o PIN</h2><p>Ainda não há pergunta de segurança cadastrada. Para recomeçar, apague os dados do app nas configurações do celular.</p><button class="btn" data-close>Ok</button>`); return; } modal(`<div class="big">🔑</div><h2>Recuperar o PIN</h2><p>${QUESTIONS[st.ctl.q || 0]}</p><input class="inp" id="rc" maxlength="40" placeholder="Sua resposta"><button class="btn green" id="rcok">Continuar</button><button class="btn ghost" data-close>Cancelar</button>`); $('#rcok').onclick = () => { if (normAns($('#rc').value) === st.ctl.ans) { closeModal(); setupPin(ok, true); } else { st.ctl.fails = (st.ctl.fails || 0) + 1; if (st.ctl.fails >= 5) { st.ctl.fails = 0; st.ctl.lockUntil = Date.now() + 60e3; logTamper('5 respostas erradas na pergunta de segurança'); closeModal(); } save(); toast('Resposta incorreta.'); beep('no'); } }; };
 }
 
 const hoje = () => { const s = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1); };
@@ -191,34 +198,80 @@ const missionBtn = () => { const d = dayData(), n = missionsDone(), pend = today
 function bindMb() { const b = $('#mbtn'); if (b) b.onclick = () => { beep('tap'); missionsModal(); }; }
 
 // ---------- dificuldade crescente ----------
-const tierOf = s => Math.min(4, Math.floor(STORIES.indexOf(s) / 10));
+const tierOf = s => Math.min(4, Math.floor(ISLANDS.indexOf(islandOf(s.id)) / 3));
 function harder(c0, t) { return Object.assign({}, c0, { t: Math.max(8, c0.t - t * 2), nq: Math.min(7, c0.nq + t), ord: Math.max(25, c0.ord - t * 5), vchunks: Math.min(8, c0.vchunks + Math.ceil(t / 2)), vt: Math.max(30, c0.vt - t * 3), pairs: Math.min(8, c0.pairs + (t >= 2 ? 2 : 0)), catchMs: c0.catchMs * (1 - t * .06), speed: c0.speed * (1 + t * .1), ws: Math.min(10, c0.ws + (t >= 3 ? 1 : 0)), wn: Math.min(6, c0.wn + (t >= 2 ? 1 : 0)), dirs: Math.min(6, c0.dirs + (t >= 3 ? 1 : 0)), jig: t >= 3 ? [c0.jig[0] + 1, c0.jig[1]] : c0.jig, tf: Math.max(4, c0.tf - t * .7), mt: Math.max(20, c0.mt - t * 3) }); }
 
 // ---------- mapa ----------
-function unlockedIdx() { let i = 0; while (i < STORIES.length && st.stories[STORIES[i].id]) i++; return i; }
+function unlockedIdx() { return Math.max(1, STORIES.filter(s => st.stories[s.id]).length); }
+// ---------- ilhas ----------
+const islUnlocked = k => k === 0 || (st.exam[ISLANDS[k - 1].id] || 0) >= 1;
+const islStories = isl => isl.stories.map(id => STORIES.find(s => s.id === id));
+const phaseOpen = (isl, j) => j === 0 || !!st.stories[isl.stories[j - 1]] || !!st.stories[isl.stories[j]];
+const examOpen = isl => isl.stories.every(id => st.stories[id]);
+function islPct(isl) { const got = isl.stories.reduce((p, id) => p + (st.stories[id] ? st.stories[id].stars : 0), 0) + (st.exam[isl.id] || 0); return Math.round(got / ((isl.stories.length + 1) * 3) * 100); }
+const heavenOpen = () => (st.exam[ISLANDS[ISLANDS.length - 1].id] || 0) >= 1;
+let curIsl = null;
 function mapScreen() {
  if (!st.name) return onboarding();
- // o caminho começa embaixo (Terra) e termina no alto (o Céu)
- const u = unlockedIdx(), n = STORIES.length, gap = 150, top = 330, H = top + n * gap + 140;
- const xs = [50, 24, 50, 76], pts = STORIES.map((_, i) => [xs[i % 4], H - 110 - i * gap]), goal = [50, 150];
- const all = pts.concat([goal]);
+ const n = ISLANDS.length, gap = 170, top = 330, H = top + n * gap + 100;
+ const xs = [50, 26, 50, 74], pts = ISLANDS.map((_, i) => [xs[i % 4], H - 120 - i * gap]), goal = [50, 150], all = pts.concat([goal]);
  let d = `M${all[0][0]} ${all[0][1]}`; for (let i = 1; i < all.length; i++) { const [x0, y0] = all[i - 1], [x1, y1] = all[i], g = (y0 - y1) * .5; d += ` C${x0} ${y0 - g} ${x1} ${y1 + g} ${x1} ${y1}`; }
- const earth = ['🌳', '⛰️', '🌴', '🌷', '🐑', '🏠', '🌾', '🌲', '🦋', '🌻', '🐄', '🪨'], sky = ['☁️', '🕊️', '☁️', '🐦', '☁️', '🌈'];
- const r = rng(9); let dec = ''; for (let i = 0; i < n * 2; i++) { const y = top + 20 + r() * (H - top - 60), side = i % 2, x = side ? 84 + r() * 10 : 2 + r() * 10, hi = y < H * .5; dec += `<span class="deco" style="left:${x}%;top:${y}px;font-size:${22 + r() * 18}px">${hi ? sky[i % sky.length] : earth[i % earth.length]}</span>`; }
- const done = u >= n;
- shell(`<div class="map" style="height:${H}px"><div class="heaven"><span style="left:6%;top:40px">☁️</span><span style="left:76%;top:20px">☁️</span><span style="left:14%;top:210px">✨</span><span style="left:80%;top:200px">✨</span><span style="left:60%;top:260px">☁️</span><span style="left:20%;top:280px">☁️</span></div>
- <svg class="path" viewBox="0 0 100 ${H}" preserveAspectRatio="none"><path d="${d}" class="p1"/><path d="${d}" class="p2"/></svg>${dec}
+ let cur = 0; while (cur < n - 1 && islUnlocked(cur + 1)) cur++;
+ const done = heavenOpen();
+ shell(`<div class="map sea" style="height:${H}px"><div class="heaven"><span style="left:6%;top:40px">☁️</span><span style="left:76%;top:20px">☁️</span><span style="left:14%;top:210px">✨</span><span style="left:80%;top:200px">✨</span><span style="left:60%;top:260px">☁️</span><span style="left:20%;top:280px">☁️</span></div>
+ <svg class="path" viewBox="0 0 100 ${H}" preserveAspectRatio="none"><path d="${d}" class="p1 boat"/><path d="${d}" class="p2"/></svg>
+ ${Array.from({ length: 10 }, (_, k) => `<span class="deco wave" style="left:${(k * 37) % 90 + 3}%;top:${top + 40 + k * (H - top) / 10}px">🌊</span>`).join('')}
  <div class="nd goal ${done ? 'cur' : ''}" style="left:50%;top:${goal[1]}px">${done ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball gate" id="goal"><span>${done ? '🏰' : '✨'}</span></button><div class="nm">O Céu — a chegada!</div></div>
- ${STORIES.map((s, i) => { const rr = st.stories[s.id], lock = i > u && !rr, cur = i === u; return `<div class="nd ${lock ? 'lock' : ''} ${cur ? 'cur' : ''} ${rr ? 'done' : ''}" style="left:${pts[i][0]}%;top:${pts[i][1]}px">${cur ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball" data-i="${i}"><span>${lock ? '🔒' : s.emoji}</span></button><div class="nm">${i + 1}. ${s.title}</div><div class="stars">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : ''}</div></div>`; }).join('')}
- <div class="soon" style="top:${pts[n - 1][1] - 95}px">🚧 Mais fases chegando!</div><div class="start" style="top:${H - 36}px">🏁 Início da jornada</div></div>${missionBtn()}`, 'map'); bindMb();
- $$('.ball[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (i > u && !st.stories[STORIES[i].id]) { toast('🔒 Termine a fase anterior para liberar!'); beep('no'); return; } beep('tap'); levelSheet(STORIES[i]); });
+ ${ISLANDS.map((isl, i) => { const open = islUnlocked(i), p = islPct(isl), ex = st.exam[isl.id] || 0; return `<div class="nd isl ${open ? '' : 'lock'} ${i === cur && !done ? 'cur' : ''}" style="left:${pts[i][0]}%;top:${pts[i][1]}px;--ic:${isl.color}">${i === cur && !done ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="island" data-i="${i}"><span class="ie">${open ? isl.emoji : '🔒'}</span><svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" class="rb"/><circle cx="18" cy="18" r="16" class="rf" stroke-dasharray="${p} 100"/></svg></button><div class="nm">${i + 1}. ${isl.name}</div><div class="stars">${open ? `${p}%${ex ? ' · 🏆' + '★'.repeat(ex) : ''}` : ''}</div></div>`; }).join('')}
+ <div class="start" style="top:${H - 36}px">🏁 Início da jornada</div></div>${missionBtn()}`, 'map'); bindMb();
+ $$('.island').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (!islUnlocked(i)) { toast(`🔒 Faça a prova final da ilha "${ISLANDS[i - 1].name}" para liberar!`); beep('no'); return; } beep('tap'); islandScreen(ISLANDS[i]); });
  $('#goal').onclick = () => { beep('tap');
-  if (!done) { modal(`<div class="big">☁️✨</div><h2>O Céu</h2><p>Esse é o fim da jornada! Complete todas as fases para chegar lá.</p><p><b>Faltam ${n - u} fase${n - u > 1 ? 's' : ''}.</b></p><div class="verse">“${esc(VERSES['JHN 14:2'])}”<cite>${refLabel('JHN 14:2')} · Bíblia Livre</cite></div><button class="btn" data-close>Vamos continuar!</button>`); return; }
+  if (!done) { const left = ISLANDS.filter(isl => !(st.exam[isl.id] >= 1)).length; modal(`<div class="big">☁️✨</div><h2>O Céu</h2><p>Esse é o fim da jornada! Passe pela prova final de todas as ilhas para chegar lá.</p><p><b>Faltam ${left} ilha${left > 1 ? 's' : ''}.</b></p><div class="verse">“${esc(VERSES['JHN 14:2'])}”<cite>${refLabel('JHN 14:2')} · Bíblia Livre</cite></div><button class="btn" data-close>Vamos continuar!</button>`); return; }
   const first = !st.heaven; if (first) { st.heaven = 1; st.coins += 200; save(); renderTop(); }
-  beep('win'); confetti(); modal(`<div class="stage">${body()}</div><h2>Você chegou ao Céu! 🏰</h2><p>Parabéns, ${esc(st.name)}! Você completou toda a jornada pela Bíblia.</p>${first ? '<div class="reward pop">🪙 +200 moedas</div>' : ''}<div class="verse">“${esc(VERSES['REV 21:4'])}”<cite>${refLabel('REV 21:4')} · Bíblia Livre</cite></div><button class="btn" data-close>Amém! 🙌</button>`);
+  beep('win'); confetti(); modal(`<div class="stage">${body()}</div><h2>Você chegou ao Céu! 🏰</h2><p>Parabéns, ${esc(st.name)}! Você completou toda a jornada pela Bíblia, do Gênesis ao Apocalipse.</p>${first ? '<div class="reward pop">🪙 +200 moedas</div>' : ''}<div class="verse">“${esc(VERSES['REV 21:4'])}”<cite>${refLabel('REV 21:4')} · Bíblia Livre</cite></div><button class="btn" data-close>Amém! 🙌</button>`);
  };
  const c = $('.nd.cur'); if (c) setTimeout(() => c.scrollIntoView({ block: 'center' }), 30);
  daily();
+}
+function islandScreen(isl) {
+ curIsl = isl; const ss = islStories(isl), p = islPct(isl), ex = st.exam[isl.id] || 0, eo = examOpen(isl), k = ISLANDS.indexOf(isl);
+ shell(`<div class="ihead" style="--ic:${isl.color};background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.55)),url('${SC.uri(ss[0].scene)}')"><button class="x" id="ib">◀</button><div><small>Ilha ${k + 1} de ${ISLANDS.length}</small><h2>${isl.emoji} ${isl.name}</h2><div class="bks">${[...new Set(isl.books)].map(b => bookName(b)).join(' · ')}</div></div></div>
+ <div class="card iprog"><div class="row"><b>Aproveitamento da ilha</b><div class="sp"></div><b>${p}%</b></div><div class="mbar big"><i style="width:${p}%"></i></div><small>${ss.filter(s => st.stories[s.id]).length}/${ss.length} fases · prova final ${ex ? '★'.repeat(ex) + '☆'.repeat(3 - ex) : 'não feita'}</small></div>
+ <button class="pcard learn" id="lrn"><span class="pe">📚</span><span><b>Aprender sobre a ilha</b><small>Livros, história e curiosidades</small></span><em>${st.learn[isl.id] ? '✓' : '🪙 20'}</em></button>
+ ${ss.map((s, j) => { const r = st.stories[s.id], open = phaseOpen(isl, j); return `<button class="pcard ${open ? '' : 'lock'} ${r ? 'ok' : ''}" data-s="${s.id}"><span class="pe">${open ? s.emoji : '🔒'}</span><span><b>${j + 1}. ${s.title}</b><small>${s.ref}</small></span><em class="st">${r ? '★'.repeat(r.stars) + '☆'.repeat(3 - r.stars) : open ? '▶' : ''}</em></button>`; }).join('')}
+ <button class="pcard exam ${eo ? '' : 'lock'}" id="exm"><span class="pe">${eo ? '🏆' : '🔒'}</span><span><b>Prova final da ilha</b><small>${eo ? '10 perguntas de todas as histórias da ilha' : 'Complete todas as fases para liberar'}</small></span><em class="st">${ex ? '★'.repeat(ex) + '☆'.repeat(3 - ex) : ''}</em></button>
+ <p class="note center wnote">${k < ISLANDS.length - 1 ? `Ganhe pelo menos 1 estrela na prova final para liberar a <b>${ISLANDS[k + 1].name}</b>.` : 'Passe na prova final para chegar ao Céu! ☁️'}</p>`, 'map');
+ $('#ib').onclick = mapScreen; $('#lrn').onclick = () => learnScreen(isl);
+ $$('.pcard[data-s]').forEach(b => b.onclick = () => { const j = isl.stories.indexOf(b.dataset.s); if (!phaseOpen(isl, j)) { toast('🔒 Termine a fase anterior primeiro!'); beep('no'); return; } beep('tap'); levelSheet(STORIES.find(s => s.id === b.dataset.s)); });
+ $('#exm').onclick = () => { if (!eo) { toast('🔒 Complete todas as fases da ilha primeiro!'); beep('no'); return; } examIntro(isl); };
+}
+function learnScreen(isl) {
+ const ss = islStories(isl);
+ shell(`<div class="ihead sm" style="--ic:${isl.color};background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.55)),url('${SC.uri(ss[Math.min(1, ss.length - 1)].scene)}')"><button class="x" id="ib">◀</button><div><small>Aprender</small><h2>${isl.emoji} ${isl.name}</h2></div></div>
+ <div class="card"><p class="lead">${esc(isl.intro)}</p><button class="btn ghost" id="say">🔊 Ouvir</button></div>
+ <div class="card"><h3>📚 Livros da Bíblia desta ilha</h3><p class="note">Toque num livro para saber do que ele fala.</p><div class="chips2">${[...new Set(isl.books)].map(b => `<button data-b="${b}">${bookName(b)}</button>`).join('')}</div></div>
+ <div class="card"><h3>🗓️ Linha do tempo</h3><div class="tl">${ss.map((s, j) => `<div class="tli"><span>${s.emoji}</span><div><b>${s.title}</b><small>${s.ref}</small><p>${esc(s.lesson)}</p></div></div>`).join('')}</div></div>
+ <div class="card"><h3>💡 Você sabia?</h3>${isl.facts.map(f => `<div class="fact">${esc(f)}</div>`).join('')}</div>
+ <button class="btn green" id="ok">${st.learn[isl.id] ? '◀ Voltar à ilha' : 'Aprendi! Ganhar 🪙 20'}</button>`, 'map');
+ $('#ib').onclick = () => islandScreen(isl);
+ $('#say').onclick = () => speak(isl.intro + ' ' + isl.facts.join(' '));
+ $$('.chips2 [data-b]').forEach(b => b.onclick = () => { const bk = BOOKS.find(x => x[0] === b.dataset.b); modal(`<div class="big">📖</div><h2>${bk[1]}</h2><p style="font-size:17px">${esc(bk[3])}</p><p class="note">${BOOKS.indexOf(bk) + 1}º livro da Bíblia · ${BOOKS.indexOf(bk) < 39 ? 'Antigo' : 'Novo'} Testamento</p><button class="btn" data-close>Fechar</button>`); });
+ $('#ok').onclick = () => { if (!st.learn[isl.id]) { st.learn[isl.id] = 1; st.coins += 20; save(); beep('win'); toast('🪙 +20 moedas por aprender!'); } islandScreen(isl); };
+}
+function examIntro(isl) {
+ const k = ISLANDS.indexOf(isl), ex = st.exam[isl.id] || 0;
+ modal(`<div class="big">🏆</div><h2>Prova final</h2><p><b>${isl.name}</b></p><p>10 perguntas sobre todas as histórias desta ilha. Acerte pelo menos a metade para ganhar estrela${k < ISLANDS.length - 1 ? ' e liberar a próxima ilha' : ' e chegar ao Céu'}!</p>${ex ? `<p>Seu melhor resultado: ${'★'.repeat(ex)}${'☆'.repeat(3 - ex)}</p>` : ''}<button class="btn green" id="go2">Começar · ❤️ 1</button><button class="btn ghost" data-close>Agora não</button>`);
+ $('#go2').onclick = () => { closeModal(); if (!useHeart()) return; const pool = shuffle(islStories(isl).flatMap(s => s.quiz)).slice(0, 10), fake = { id: isl.id, quiz: pool, emoji: '🏆', title: 'Prova final' }, c = harder(AGE[st.age], Math.min(4, Math.floor(k / 3))); c.nq = pool.length;
+  G.quiz(fake, c, sc => examResult(isl, sc), () => islandScreen(isl)); };
+}
+function examResult(isl, sc) {
+ const k = ISLANDS.indexOf(isl), stars = sc >= .9 ? 3 : sc >= .7 ? 2 : sc >= .5 ? 1 : 0, prev = st.exam[isl.id] || 0, first = stars && !prev;
+ const coins = stars ? (first ? 50 + stars * 20 : 5 + Math.max(0, stars - prev) * 20) : 0, pieces = first ? 3 : 0, xp = 10 + stars * 10;
+ if (stars) st.exam[isl.id] = Math.max(prev, stars); st.coins += coins; st.pieces += pieces; save();
+ const next = ISLANDS[k + 1];
+ rewardScreen({ stars, title: stars ? (first && next ? 'Nova ilha liberada! 🏝️' : first ? 'O Céu está aberto! ☁️' : 'Prova concluída!') : 'Ainda não foi dessa vez', msg: `Você acertou ${Math.round(sc * 100)}% da prova da ${isl.name}.${stars ? '' : ' Precisa de pelo menos 50%. Revise as histórias e tente de novo!'}`, pieces, xp, coins,
+  again: stars && next ? [`🏝️ Ir para a ${next.name}`, () => islandScreen(next)] : stars ? ['☁️ Ver o mapa', mapScreen] : ['🔁 Tentar de novo', () => examIntro(isl)], back: () => islandScreen(isl), backLabel: '◀ Voltar à ilha' });
+ addXP(xp);
 }
 function levelSheet(s) {
  const rr = st.stories[s.id];
@@ -236,7 +289,7 @@ function storySlides(s, i = 0) {
  ${last ? `<div class="slide pop"><div class="verse">“${esc(VERSES[s.verse])}”<cite>${refLabel(s.verse)} · Bíblia Livre</cite></div><div class="lesson">💡 ${esc(s.lesson)}</div><div class="lesson pink">👨‍👩‍👧 Para conversar em família: ${esc(s.family)}</div><button class="btn green" id="lp">▶ Jogar a fase · ❤️ 1</button></div>`
  : `<div class="slide pop"><img class="scene" src="${SC.uri(s.scene)}" alt=""><div class="bubble">${esc(s.text[i])}</div></div>`}
  <div class="row nav2"><button class="btn ghost" id="pv" ${i ? '' : 'disabled'}>◀</button>${last ? '' : `<button class="btn" id="nx">Próximo ▶</button>`}</div><p class="note center">📍 ${s.ref}</p></div>`;
- $('#gx').onclick = () => { stopSpeak(); mapScreen(); };
+ $('#gx').onclick = () => { stopSpeak(); islandScreen(islandOf(s.id)); };
  $('#say').onclick = () => speak(last ? VERSES[s.verse] + '. ' + s.lesson : s.text[i]);
  if (st.voice && !last && st.age === '4-6') speak(s.text[i]);
  $('#pv').onclick = () => { beep('tap'); storySlides(s, i - 1); };
@@ -423,7 +476,7 @@ function runLevel(s) {
   if (i >= list.length) return levelResult(s, scores);
   const g = GAMES[list[i]];
   app.innerHTML = `<div class="intro" style="--gc:${g.color}"><div class="step">Desafio ${i + 1} de ${list.length}</div><div class="ibig pop">${g.icon}</div><h1>${g.name}</h1><p>${g.desc}</p><div class="gicons">${list.map((x, k) => `<span style="background:${GAMES[x].color};opacity:${k < i ? .45 : 1}" class="${k === i ? 'now' : ''}">${k < i ? '✓' : GAMES[x].icon}</span>`).join('')}</div><button class="btn" id="gogo">Vamos lá! ▶</button></div>`;
-  beep('pop'); $('#gogo').onclick = () => { beep('tap'); G[list[i]](s, c, sc => { scores.push(sc); i++; next(); }, mapScreen); };
+  beep('pop'); $('#gogo').onclick = () => { beep('tap'); G[list[i]](s, c, sc => { scores.push(sc); i++; next(); }, () => islandScreen(islandOf(s.id))); };
  };
  next();
 }
@@ -438,7 +491,7 @@ function levelResult(s, scores) {
  const prev = st.stories[s.id]; let pieces = 0, xp = 0, coins = stars * 5;
  if (stars) { if (!prev) { pieces = 3 + stars; xp = 20 + stars * 10; coins = 30 + stars * 10; } else { pieces = 1 + Math.max(0, stars - prev.stars); xp = 5 + Math.max(0, stars - prev.stars) * 10; } st.stories[s.id] = { stars: Math.max(stars, prev ? prev.stars : 0) }; st.pieces += pieces; }
  st.coins += coins; st.played++; save(); if (stars) mission('fase', 1);
- rewardScreen({ stars, title: stars === 3 ? 'Perfeito!' : stars ? 'Fase completa!' : 'Quase lá!', msg: stars ? `Você acertou ${Math.round(pct * 100)}% dos desafios de "${s.title}".` : 'Veja a história de novo e tente outra vez. Você consegue!', pieces, xp, coins, again: stars ? ['🧩 Montar o quebra-cabeça', puzzleScreen] : ['📖 Ver a história', () => storySlides(s)], back: mapScreen, backLabel: '🗺️ Voltar ao mapa' });
+ rewardScreen({ stars, title: stars === 3 ? 'Perfeito!' : stars ? 'Fase completa!' : 'Quase lá!', msg: stars ? `Você acertou ${Math.round(pct * 100)}% dos desafios de "${s.title}".` : 'Veja a história de novo e tente outra vez. Você consegue!', pieces, xp, coins, again: stars ? ['🧩 Montar o quebra-cabeça', puzzleScreen] : ['📖 Ver a história', () => storySlides(s)], back: () => islandScreen(islandOf(s.id)), backLabel: '🏝️ Voltar à ilha' });
  if (xp) addXP(xp);
 }
 
@@ -481,7 +534,7 @@ function playLadder(kind, n) {
 }
 function playFree(type, u) {
  if (!useHeart()) return;
- const pool = STORIES.slice(0, Math.min(STORIES.length, u + 1)).filter(s => type !== 'jigsaw' || true), s = pick(pool), c = AGE[st.age];
+ const done = STORIES.filter(s => st.stories[s.id]), pool = done.length ? done : STORIES.slice(0, 1), s = pick(pool), c = AGE[st.age];
  G[type](s, c, sc => {
   const stars = sc >= .85 ? 3 : sc >= .6 ? 2 : sc >= .3 ? 1 : 0, pieces = stars, xp = 5 + stars * 3, coins = 2 + stars * 5; st.pieces += pieces; st.coins += coins; st.best[type] = Math.max(st.best[type] || 0, Math.round(sc * 100)); st.played++; save(); mission('games', 1);
   rewardScreen({ stars, title: stars ? 'Muito bem!' : 'Boa tentativa!', msg: `${GAMES[type].name}${type === 'books' ? '' : ' · ' + s.title}: ${Math.round(sc * 100)}%`, pieces, xp, coins, again: ['🔁 Jogar de novo · ❤️ 1', () => playFree(type, u)], back: gamesScreen, backLabel: '🎮 Outros jogos' });
@@ -573,8 +626,8 @@ function parents() {
  <div class="card"><h3>👀 Pausa para descansar os olhos</h3>${opt('pse', [0, 15, 20, 30], c.pauseEvery, v => v ? 'A cada ' + v + ' min' : 'Desligada')}<p class="note">A cada período, o app pede uma pausa de ${c.pauseLen} minutos.</p></div>
  <div class="card"><h3>🎂 Faixa de idade</h3>${opt('age', Object.keys(AGE), st.age, v => v + ' anos')}<p class="note">Muda o tempo e o tamanho dos jogos. Além disso, as fases ficam mais difíceis conforme a criança avança no mapa.</p></div>
  <div class="card"><h3>🔊 Som e voz</h3><div class="opts"><button id="snd" class="${st.sound ? 'on' : ''}">Efeitos: ${st.sound ? 'ligados' : 'desligados'}</button><button id="vc" class="${st.voice ? 'on' : ''}">Leitura automática: ${st.voice ? 'ligada' : 'desligada'}</button></div></div>
- <div class="card"><h3>🔑 PIN dos responsáveis</h3><button class="btn ghost" id="chpin">Trocar o PIN</button><p class="note">Código de recuperação: <b>${c.rec || '—'}</b></p></div>
- <div class="card"><h3>💾 Cópia de segurança</h3><p class="note">Nada é enviado para a internet. Para trocar de celular, copie o código e cole no novo aparelho.</p><button class="btn ghost" id="exp">Gerar código de backup</button><textarea id="bk" placeholder="Cole aqui um código de backup para restaurar"></textarea><button class="btn ghost" id="imp">Restaurar a partir do código</button></div>
+ <div class="card"><h3>🔑 PIN e pergunta de segurança</h3><button class="btn ghost" id="chpin">Trocar o PIN</button><button class="btn ghost" id="chq">Trocar a pergunta de segurança</button><p class="note">Pergunta atual: <b>${c.ans ? QUESTIONS[c.q || 0] : 'nenhuma'}</b></p></div>
+ <div class="card"><h3>📲 Levar o progresso para outro celular</h3><p class="note">Não precisa decorar nada! Toque no botão, o código é copiado sozinho. Mande para você mesmo (por WhatsApp, por exemplo) e, no outro celular, cole na caixa e toque em Restaurar.</p><button class="btn ghost" id="exp">Copiar meu progresso</button><textarea id="bk" placeholder="Cole aqui um código de backup para restaurar"></textarea><button class="btn ghost" id="imp">Restaurar a partir do código</button></div>
  <div class="card"><button class="btn ghost red" id="rst">Apagar todo o progresso</button></div>`;
  else body = `
  <div class="card"><h3>👩‍⚕️ Quanto tempo de tela?</h3><p class="note">A Sociedade Brasileira de Pediatria (documento #MenosTelas #MaisSaúde, atualização de 2024) recomenda:</p><div class="list"><div class="lrow"><span>Menores de 2 anos</span><b>Sem telas</b></div><div class="lrow"><span>2 a 5 anos</span><b>Até 1 hora por dia, com supervisão</b></div><div class="lrow"><span>6 a 10 anos</span><b>1 a 2 horas por dia, no máximo, com supervisão</b></div></div><p class="note">Esse tempo inclui TV, celular, tablet e videogame somados. Quanto menos, melhor.</p></div>
@@ -593,7 +646,7 @@ function parents() {
   $('#hrs').onclick = () => { c.hours = !c.hours; save(); parents(); };
   const hf = $('#hf'), ht = $('#ht'); if (hf) { hf.onchange = () => { c.from = +hf.value; save(); }; ht.onchange = () => { c.to = +ht.value; save(); }; }
   $('#snd').onclick = () => { st.sound = !st.sound; save(); parents(); }; $('#vc').onclick = () => { st.voice = !st.voice; save(); parents(); };
-  $('#chpin').onclick = () => setupPin(parents, true);
+  $('#chpin').onclick = () => setupPin(parents, true); $('#chq').onclick = () => setupQuestion(parents);
   $('#exp').onclick = () => { const code = btoa(unescape(encodeURIComponent(JSON.stringify(st)))); $('#bk').value = code; $('#bk').select(); try { navigator.clipboard.writeText(code).then(() => toast('Código copiado!'), () => toast('Copie o código da caixa.')); } catch (e) { toast('Copie o código da caixa.'); } };
   $('#imp').onclick = () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#bk').value.trim())))); if (!o || o.v !== 2) throw 0; st = Object.assign(fresh(), o); ensure(); save(); toast('Progresso restaurado!'); mapScreen(); } catch (e) { toast('Código inválido.'); } };
   $('#rst').onclick = () => { modal(`<div class="big">⚠️</div><h2>Apagar tudo?</h2><p>Todo o progresso deste aparelho será apagado. Isso não pode ser desfeito.</p><button class="btn red2" id="yes">Sim, apagar</button><button class="btn ghost" data-close>Cancelar</button>`); $('#yes').onclick = () => { const keep = st.ctl; st = fresh(); st.ctl = keep; ensure(); save(); closeModal(); onboarding(); }; };
