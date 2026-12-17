@@ -30,7 +30,7 @@ jobs:
       - name: Montar o jogo
         run: |
           python3 src/build.py
-          sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" www/index.html www/sw.js
+          sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" www/jogo.html www/sw.js
           cp docs/privacidade.html www/privacidade.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

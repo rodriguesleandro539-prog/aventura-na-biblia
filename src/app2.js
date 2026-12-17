@@ -653,5 +653,23 @@ function parents() {
  }
 }
 
+// ---------- atualização automática pela internet (o progresso fica sempre no mesmo lugar) ----------
+const SITE = 'https://rodriguesleandro539-prog.github.io/aventura-na-biblia/';
+function checkUpdate() {
+ try { localStorage.setItem('ab-ok', localStorage.getItem('ab-boot') || ''); } catch (e) {}
+ if (location.hostname !== 'localhost' || !navigator.onLine) return;
+ fetch(SITE + 'versao.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
+  const have = Math.max(STAMP, +localStorage.getItem('ab-ver') || 0);
+  if (!v || !(v.stamp > have)) return;
+  return fetch(SITE + 'jogo.html?t=' + v.stamp, { cache: 'no-store' }).then(r => r.ok ? r.text() : null).then(h => {
+   if (!h || h.indexOf('const BUILD') < 0 || h.indexOf('STAMP = ' + v.stamp) < 0) return;
+   try { localStorage.setItem('ab-code', h); localStorage.setItem('ab-ver', String(v.stamp)); } catch (e) { return; }
+   const t = document.createElement('div'); t.className = 'updbar'; t.innerHTML = '✨ Nova versão do jogo baixada! <button>Atualizar agora</button>'; document.body.appendChild(t);
+   t.querySelector('button').onclick = () => location.reload();
+  });
+ }).catch(() => {});
+}
+setTimeout(checkUpdate, 4000);
+
 if ('speechSynthesis' in window) speechSynthesis.getVoices();
 mapScreen();
