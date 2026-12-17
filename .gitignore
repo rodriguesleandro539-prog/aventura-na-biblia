@@ -3,3 +3,4 @@ node_modules/
 *.keystore
 android/app/release/
 .DS_Store
+!android/app/teste-debug.keystore
