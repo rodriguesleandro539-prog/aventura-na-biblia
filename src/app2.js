@@ -28,6 +28,7 @@ if (st.big && st.big.n !== BIG.C * BIG.R) { st.big = { i: st.big.i || 0, placed:
  st.mem = st.mem || {}; st.vers = st.vers || {};
  st.ctl = Object.assign({ limitWd: st.limit ?? 30, limitWe: st.limit ?? 45, from: 7, to: 21, hours: false, pauseEvery: 0, pauseLen: 5, pin: null, rec: null, tamper: [], hist: {} }, st.ctl || {});
  st.day = st.day || {}; st.exam = st.exam || {}; st.learn = st.learn || {};
+ if (!st.migJ) { const old = Object.keys(st.exam || {}).filter(k => /^i\d+$/.test(k)); if (old.length) { const best = Math.max(...old.map(k => +st.exam[k] || 0)); ISLANDS.forEach(isl => { if (isl.stories.every(id => st.stories[id] && st.stories[id].stars >= 1)) st.exam[isl.id] = Math.max(st.exam[isl.id] || 0, Math.min(best, 3) || 1); }); old.forEach(k => delete st.exam[k]); } st.migJ = 1; }
  for (const k in st.exam) { const v = +st.exam[k]; st.exam[k] = v >= 1 && v <= 3 ? Math.floor(v) : 0; if (!st.exam[k]) delete st.exam[k]; }
 }
 ensure();
