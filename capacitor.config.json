@@ -1,0 +1,6 @@
+{
+  "appId": "com.aventuranabiblia.app",
+  "appName": "Aventura na Bíblia",
+  "webDir": "www",
+  "android": { "allowMixedContent": false, "backgroundColor": "#2b6cd6" }
+}

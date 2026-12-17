@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Aventura na Bíblia</string>
+    <string name="title_activity_main">Aventura na Bíblia</string>
+    <string name="package_name">com.aventuranabiblia.app</string>
+    <string name="custom_url_scheme">com.aventuranabiblia.app</string>
+</resources>

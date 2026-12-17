@@ -1,0 +1,27 @@
+name: Gerar chave de assinatura (rodar uma vez só)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  chave:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Criar a chave
+        run: |
+          PASS=$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 24)
+          keytool -genkeypair -v -keystore upload.jks -alias aventura -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$PASS" -keypass "$PASS" -dname "CN=Aventura na Biblia, O=Aventura na Biblia, C=BR"
+          mkdir chave
+          cp upload.jks chave/
+          base64 -w0 upload.jks > chave/KEYSTORE_BASE64.txt
+          printf "KEYSTORE_PASSWORD = %s\nKEY_PASSWORD = %s\nKEY_ALIAS = aventura\n" "$PASS" "$PASS" > chave/SENHAS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chave-de-assinatura-GUARDE-COM-SEGURANCA
+          path: chave/
+          retention-days: 1

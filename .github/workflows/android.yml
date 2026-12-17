@@ -1,0 +1,81 @@
+name: Gerar app Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Montar o jogo (www/index.html)
+        run: python3 src/build.py
+
+      - name: Copiar o jogo para o projeto Android
+        run: npx cap sync android
+
+      - name: Aceitar licenças do Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Preparar a chave de assinatura (se existir)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          else
+            echo "Sem chave: o pacote para a Play Store sai sem assinatura. Veja o README."
+          fi
+
+      - name: Compilar
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug bundleRelease --no-daemon
+
+      - name: Guardar o APK de teste
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-de-teste
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Guardar o pacote da Play Store (.aab)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacote-play-store
+          path: android/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Publicar o APK de teste em "Releases"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk aventura-na-biblia-teste.apk
+          gh release delete teste -y --cleanup-tag || true
+          gh release create teste aventura-na-biblia-teste.apk --prerelease \
+            --title "Versão de teste (${{ github.run_number }})" \
+            --notes "APK para instalar direto no celular e testar. Para a Play Store use o arquivo .aab da aba Actions."

@@ -1,0 +1,442 @@
+// ===== Aventura na Bíblia — v2 (jogo) =====
+// Tudo fica salvo apenas neste aparelho. Nenhum dado é enviado para servidor.
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const app = $('#app');
+const KEY = 'aventura-biblia-v1';
+const MAXH = 5, REGEN_MIN = 30;
+const BIG = { C: 6, R: 4 }; // quebra-cabeça grande: 24 peças
+const AGE = {
+ '4-6': { t: 30, nq: 3, ord: 70, vchunks: 4, vt: 70, bk: 60, nbk: 4, pairs: 4, catchMs: 1000, speed: 110, ws: 6, wn: 3, dirs: 2, jig: [3, 3], jt: 150, tf: 9, mt: 60 },
+ '7-9': { t: 20, nq: 5, ord: 50, vchunks: 5, vt: 55, bk: 45, nbk: 5, pairs: 6, catchMs: 750, speed: 160, ws: 8, wn: 4, dirs: 3, jig: [4, 3], jt: 120, tf: 7, mt: 45 },
+ '10-12': { t: 14, nq: 5, ord: 40, vchunks: 6, vt: 45, bk: 35, nbk: 6, pairs: 6, catchMs: 600, speed: 210, ws: 9, wn: 5, dirs: 4, jig: [4, 4], jt: 100, tf: 5, mt: 35 } };
+STORIES.forEach(s => Object.assign(s, EXTRA[s.id]));
+
+// ---------- armazenamento local ----------
+let mem = null;
+function load() { try { const r = localStorage.getItem(KEY); if (r) return JSON.parse(r); } catch (e) {} return mem; }
+function save() { mem = st; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
+const today = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const dayNum = s => Math.floor(new Date(s + 'T12:00:00').getTime() / 864e5);
+function fresh() { return { v: 2, name: '', avatar: '🦁', age: '7-9', hearts: MAXH, heartTs: Date.now(), pieces: 3, big: { i: 0, placed: [] }, bigDone: [], stories: {}, best: {}, xp: 0, streak: 0, lastDay: '', verseDay: '', time: { d: '', s: 0, extra: 0 }, limit: 30, sound: true, voice: true, correct: 0, played: 0, coins: 50, owned: ['ovelha', 'leao'], char: 'ovelha', eq: {} }; }
+let st = load() || fresh();
+if (st.v === 2 && st.coins === undefined) { Object.assign(st, { coins: 50, owned: ['ovelha', 'leao'], char: 'ovelha', eq: {} }); save(); }
+if (st.v !== 2) { st = Object.assign(fresh(), { name: st.name, avatar: st.avatar, age: st.age, xp: st.xp || 0, streak: st.streak || 0, lastDay: st.lastDay || '', stories: st.stories || {}, pieces: st.pieces || 3, limit: st.limit ?? 30, sound: st.sound ?? true }); save(); }
+
+// ---------- utilidades ----------
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const level = () => Math.floor(Math.sqrt(st.xp / 40)) + 1;
+const lvlPct = () => { const l = level(), a = 40 * (l - 1) ** 2, b = 40 * l ** 2; return Math.round((st.xp - a) / (b - a) * 100); };
+const bookName = code => (BOOKS.find(b => b[0] === code) || [0, code])[1];
+const refLabel = r => { const [b, cv] = r.split(' '); return bookName(b) + ' ' + cv; };
+const totalStars = () => Object.values(st.stories).reduce((a, b) => a + b.stars, 0);
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function toast(t, ms = 2000) { $$('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), ms); }
+function confetti() { const c = ['#ffc93c', '#ff4d6d', '#2fbf71', '#4c6ef5', '#9775fa', '#fff']; for (let i = 0; i < 80; i++) { const e = document.createElement('i'); e.className = 'conf'; e.style.left = Math.random() * 100 + 'vw'; e.style.background = c[i % c.length]; e.style.animationDuration = 1.6 + Math.random() * 1.6 + 's'; e.style.animationDelay = Math.random() * .4 + 's'; e.style.borderRadius = i % 3 ? '2px' : '50%'; document.body.appendChild(e); setTimeout(() => e.remove(), 3800); } }
+function floatText(x, y, t, c = '#2fbf71') { const d = document.createElement('div'); d.className = 'float'; d.textContent = t; d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.color = c; document.body.appendChild(d); setTimeout(() => d.remove(), 900); }
+
+let ac = null;
+function beep(type) { if (!st.sound) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const seq = { ok: [[660, .08], [880, .12]], no: [[200, .16]], win: [[523, .1], [659, .1], [784, .1], [1046, .3]], tap: [[520, .035]], piece: [[740, .05], [988, .09]], flip: [[380, .04]], pop: [[900, .05]] }[type] || [[440, .1]]; let t = ac.currentTime; seq.forEach(([f, d]) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type === 'no' ? 'square' : 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(type === 'no' ? .08 : .16, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d); t += d; }); } catch (e) {} }
+function speak(text) { if (!('speechSynthesis' in window)) { toast('Este aparelho não tem leitura em voz alta.'); return; } speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'pt-BR'; u.rate = .95; const vs = speechSynthesis.getVoices(); const v = vs.find(v => /pt[-_]BR/i.test(v.lang)) || vs.find(v => /^pt/i.test(v.lang)); if (v) u.voice = v; speechSynthesis.speak(u); }
+function stopSpeak() { try { speechSynthesis.cancel(); } catch (e) {} }
+
+// ---------- energia ----------
+function regen() { if (st.hearts >= MAXH) { st.heartTs = Date.now(); return; } const per = REGEN_MIN * 60e3, n = Math.floor((Date.now() - st.heartTs) / per); if (n > 0) { st.hearts = Math.min(MAXH, st.hearts + n); st.heartTs += n * per; if (st.hearts >= MAXH) st.heartTs = Date.now(); save(); } }
+function nextHeartIn() { const ms = REGEN_MIN * 60e3 - (Date.now() - st.heartTs); const m = Math.max(0, Math.floor(ms / 60e3)), s = Math.max(0, Math.floor(ms / 1e3) % 60); return m + ':' + String(s).padStart(2, '0'); }
+function useHeart() { regen(); if (st.hearts <= 0) { modal(`<div class="big">💤</div><h2>Sem energia agora</h2><p>Um novo coração chega em <b>${nextHeartIn()}</b>.</p><p>Enquanto isso: monte o quebra-cabeça ou leia o versículo do dia para ganhar energia!</p><button class="btn" data-close>Entendi</button>`); beep('no'); return false; } if (st.hearts === MAXH) st.heartTs = Date.now(); st.hearts--; save(); return true; }
+function addXP(n) { const l = level(); st.xp += n; save(); if (level() > l) setTimeout(() => { beep('win'); confetti(); modal(`<div class="big bounce">🏅</div><h2>Nível ${level()}!</h2><p>Você está crescendo na Palavra de Deus!</p><button class="btn" data-close>Oba!</button>`); }, 900); }
+
+function addCoins(n, why) { st.coins += n; save(); renderTop(); if (why) toast(`🪙 +${n} moedas — ${why}`); }
+const head = (sz = 44) => `<span class="hd" style="width:${sz}px;height:${sz}px">${avatarSVG(st.char, st.eq, 'head')}</span>`;
+const body = () => avatarSVG(st.char, st.eq, 'full');
+
+// ---------- tempo de tela ----------
+let restShown = false;
+function tick() {
+ if (document.hidden || !st.name) return;
+ const d = today(); if (st.time.d !== d) st.time = { d, s: 0, extra: 0 };
+ st.time.s++; if (st.time.s % 10 === 0) save();
+ if (st.time.s % 5 === 0) renderTop();
+ const lim = st.limit ? (st.limit + st.time.extra) * 60 : 0;
+ if (lim && st.time.s >= lim && !restShown) { restShown = true; stopGame(); stopSpeak(); modal(`<div class="big">🌙</div><h2>Hora de descansar!</h2><p>Você já jogou o tempo de hoje. Que tal brincar lá fora, ajudar em casa ou contar a história de hoje para alguém?</p><p>Volte amanhã para mais aventuras! 😊</p><button class="btn ghost" id="more">Sou responsável: liberar +15 min</button>`, false); $('#more').onclick = () => parentGate(() => { st.time.extra += 15; save(); restShown = false; closeModal(); go('map'); }); }
+}
+setInterval(tick, 1000);
+
+// ---------- modais ----------
+function modal(html, closable = true, cls = '') { closeModal(); const o = document.createElement('div'); o.className = 'ov'; o.id = 'ov'; o.innerHTML = `<div class="modal ${cls}">${html}</div>`; o.addEventListener('click', e => { if (e.target.closest('[data-close]') || (closable && e.target === o)) closeModal(); }); document.body.appendChild(o); return o; }
+function closeModal() { const o = $('#ov'); if (o) o.remove(); }
+function parentGate(ok) {
+ const a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4); let v = '';
+ modal(`<div class="big">👨‍👩‍👧</div><h2>Área dos responsáveis</h2><p>Para continuar, responda: quanto é <b>${a} × ${b}</b>?</p><input class="inp" id="gv" readonly><div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, 'OK'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div><button class="btn ghost" data-close>Cancelar</button>`);
+ $$('[data-k]').forEach(btn => btn.onclick = () => { const k = btn.dataset.k; if (k === '⌫') v = v.slice(0, -1); else if (k === 'OK') { if (+v === a * b) { closeModal(); ok(); } else { v = ''; $('#gv').classList.add('shake'); setTimeout(() => $('#gv') && $('#gv').classList.remove('shake'), 400); } } else if (v.length < 3) v += k; $('#gv').value = v; });
+}
+
+// ---------- estrutura de telas ----------
+let tab = 'map';
+function renderTop() { const t = $('#top'); if (!t) return; regen(); t.innerHTML = `<button class="me" id="me"><span class="av">${head(40)}</span><span class="lv">${level()}</span></button><div class="chip h">❤️ ${st.hearts}${st.hearts < MAXH ? `<small>${nextHeartIn()}</small>` : ''}</div><div class="chip p">🧩 ${st.pieces}</div><div class="chip c">🪙 ${st.coins}</div><button class="gear" id="gear">⚙️</button>`; $('#gear').onclick = () => parentGate(parents); $('#me').onclick = profile; }
+function shell(html, cur) {
+ stopGame(); stopSpeak(); tab = cur;
+ app.innerHTML = `<div class="top" id="top"></div><main class="scr">${html}</main><nav class="nav">${[['map', '🗺️', 'Mapa'], ['games', '🎮', 'Jogos'], ['puzzle', '🧩', 'Quebra-cabeça'], ['shop', '🛍️', 'Loja'], ['verse', '✨', 'Versículo']].map(([k, i, l]) => `<button data-tab="${k}" class="${k === cur ? 'on' : ''}"><span>${i}</span>${l}${k === 'verse' && st.verseDay !== today() ? '<b class="dot"></b>' : ''}${k === 'puzzle' && st.pieces ? '<b class="dot"></b>' : ''}</button>`).join('')}</nav>`;
+ renderTop(); $$('[data-tab]').forEach(b => b.onclick = () => { beep('tap'); go(b.dataset.tab); }); window.scrollTo(0, 0);
+}
+function go(t) { ({ map: mapScreen, games: gamesScreen, puzzle: puzzleScreen, shop: shopScreen, verse: verseScreen })[t](); }
+
+// ---------- boas-vindas ----------
+function onboarding() {
+ let av = st.char, age = st.age;
+ app.innerHTML = `<div class="onb"><div class="logo bounce">📖</div><h1>Aventura<br>na Bíblia</h1><div class="card">
+ <p class="lbl">Como você quer ser chamado?</p><input class="inp" id="nm" maxlength="16" placeholder="Seu apelido">
+ <p class="lbl">Escolha seu bichinho</p><div class="opts av">${Object.keys(CHARS).filter(k => !CHARS[k].price).map(k => `<button data-a="${k}" class="${k === av ? 'on' : ''}"><span class="hd big">${avatarSVG(k, {}, 'head')}</span><small>${CHARS[k].name}</small></button>`).join('')}</div><p class="note">Mais bichinhos e roupas na 🛍️ Loja!</p>
+ <p class="lbl">Qual a sua idade?</p><div class="opts">${Object.keys(AGE).map(k => `<button data-g="${k}" class="${k === age ? 'on' : ''}">${k} anos</button>`).join('')}</div>
+ <button class="btn green" id="go">▶ Começar a aventura!</button><p class="note" style="margin-top:12px;text-align:center">🔒 O apelido fica só neste aparelho. O app não coleta nenhum dado.</p></div></div>`;
+ $$('[data-a]').forEach(b => b.onclick = () => { av = b.dataset.a; $$('[data-a]').forEach(x => x.classList.toggle('on', x === b)); beep('tap'); });
+ $$('[data-g]').forEach(b => b.onclick = () => { age = b.dataset.g; $$('[data-g]').forEach(x => x.classList.toggle('on', x === b)); beep('tap'); });
+ $('#go').onclick = () => { const n = $('#nm').value.trim(); if (!n) { $('#nm').classList.add('shake'); setTimeout(() => $('#nm').classList.remove('shake'), 400); return; } st.name = n; st.char = av; st.age = age; save(); mapScreen(); };
+}
+
+// ---------- baú diário ----------
+const greet = () => { const h = new Date().getHours(); return h < 5 || h >= 18 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde'; };
+function daily() {
+ const d = today(); if (st.lastDay === d) return;
+ const y = today(new Date(Date.now() - 864e5));
+ st.streak = st.lastDay === y ? st.streak + 1 : 1; st.lastDay = d; st.hearts = MAXH; st.heartTs = Date.now();
+ const bonus = st.streak % 7 === 0 ? 10 : 0, n = 3 + bonus, cn = 20 + (bonus ? 50 : 0); st.pieces += n; st.coins += cn; save(); renderTop();
+ const k = ((st.streak - 1) % 7) + 1;
+ modal(`<h2>${greet()}, ${esc(st.name)}!</h2><p>Seu baú do dia chegou. Toque para abrir!</p><button class="chest" id="chest">🎁</button><div class="week">${[1, 2, 3, 4, 5, 6, 7].map(i => `<span class="${i <= k ? 'on' : ''}">${i === 7 ? '🎁' : i}</span>`).join('')}</div><p>🔥 ${st.streak} dia${st.streak > 1 ? 's' : ''} seguido${st.streak > 1 ? 's' : ''}! No 7º dia o baú vem com prêmio extra!</p>`, false);
+ $('#chest').onclick = () => { beep('win'); confetti(); $('#chest').outerHTML = `<div class="reward pop">🧩 +${n} peças &nbsp; 🪙 +${cn} moedas<br>❤️ Energia cheia!</div><button class="btn" data-close>Vamos jogar!</button>`; };
+}
+
+// ---------- mapa ----------
+function unlockedIdx() { let i = 0; while (i < STORIES.length && st.stories[STORIES[i].id]) i++; return i; }
+function mapScreen() {
+ if (!st.name) return onboarding();
+ const u = unlockedIdx(), n = STORIES.length, gap = 150, H = 150 + n * gap;
+ const xs = [50, 76, 50, 24], pts = STORIES.map((_, i) => [xs[i % 4], 120 + i * gap]);
+ let d = `M${pts[0][0]} ${pts[0][1]}`; for (let i = 1; i < n; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; d += ` C${x0} ${y0 + gap * .5} ${x1} ${y1 - gap * .5} ${x1} ${y1}`; }
+ const deco = ['🌳', '⛰️', '🌴', '☁️', '🌷', '🐑', '🏠', '🌾', '🌲', '🦋', '🐦', '🌻'];
+ const r = rng(9); let dec = ''; for (let i = 0; i < n * 2; i++) { const y = 40 + r() * (H - 80), side = i % 2; const x = side ? 84 + r() * 10 : 2 + r() * 10; dec += `<span class="deco" style="left:${x}%;top:${y}px;font-size:${22 + r() * 18}px">${deco[i % deco.length]}</span>`; }
+ shell(`<div class="map" style="height:${H}px"><svg class="path" viewBox="0 0 100 ${H}" preserveAspectRatio="none"><path d="${d}" class="p1"/><path d="${d}" class="p2"/></svg>${dec}
+ ${STORIES.map((s, i) => { const rr = st.stories[s.id], lock = i > u, cur = i === u; return `<div class="nd ${lock ? 'lock' : ''} ${cur ? 'cur' : ''} ${rr ? 'done' : ''}" style="left:${pts[i][0]}%;top:${pts[i][1]}px">${cur ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball" data-i="${i}"><span>${lock ? '🔒' : s.emoji}</span></button><div class="nm">${i + 1}. ${s.title}</div><div class="stars">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : ''}</div></div>`; }).join('')}
+ <div class="soon" style="top:${H - 40}px">Mais fases em breve! 🚧</div></div>`, 'map');
+ $$('.ball').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (i > u) { toast('🔒 Termine a fase anterior para liberar!'); beep('no'); return; } beep('tap'); levelSheet(STORIES[i]); });
+ const c = $('.nd.cur'); if (c && u > 1) setTimeout(() => c.scrollIntoView({ block: 'center' }), 50);
+ daily();
+}
+function levelSheet(s) {
+ const rr = st.stories[s.id];
+ modal(`<img class="scene" src="${SC.uri(s.scene)}" alt=""><h2>${s.emoji} ${s.title}</h2><span class="ref">📍 ${s.ref}</span><div class="stars big">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : '☆☆☆'}</div>
+ <div class="gicons">${s.games.map(g => `<span style="background:${GAMES[g].color}" title="${GAMES[g].name}">${GAMES[g].icon}</span>`).join('')}</div><p class="note">4 desafios: ${s.games.map(g => GAMES[g].name).join(', ')}</p>
+ <button class="btn blue" id="ls">📖 Ver a história</button><button class="btn green" id="lp">▶ Jogar · ❤️ 1</button>`, true, 'sheet');
+ $('#ls').onclick = () => { closeModal(); storySlides(s); }; $('#lp').onclick = () => { closeModal(); if (useHeart()) runLevel(s); };
+}
+
+// ---------- história em cenas ----------
+function storySlides(s, i = 0) {
+ stopGame(); const n = s.text.length, last = i === n;
+ app.innerHTML = `<div class="story-scr"><div class="gtop"><button class="x" id="gx">✕</button><div class="gt">${s.emoji} ${s.title}</div><button class="x" id="say">🔊</button></div>
+ <div class="dots">${Array.from({ length: n + 1 }, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>
+ ${last ? `<div class="slide pop"><div class="verse">“${esc(VERSES[s.verse])}”<cite>${refLabel(s.verse)} · Bíblia Livre</cite></div><div class="lesson">💡 ${esc(s.lesson)}</div><div class="lesson pink">👨‍👩‍👧 Para conversar em família: ${esc(s.family)}</div><button class="btn green" id="lp">▶ Jogar a fase · ❤️ 1</button></div>`
+ : `<div class="slide pop"><img class="scene" src="${SC.uri(s.scene)}" alt=""><div class="bubble">${esc(s.text[i])}</div></div>`}
+ <div class="row nav2"><button class="btn ghost" id="pv" ${i ? '' : 'disabled'}>◀</button>${last ? '' : `<button class="btn" id="nx">Próximo ▶</button>`}</div><p class="note center">📍 ${s.ref}</p></div>`;
+ $('#gx').onclick = () => { stopSpeak(); mapScreen(); };
+ $('#say').onclick = () => speak(last ? VERSES[s.verse] + '. ' + s.lesson : s.text[i]);
+ if (st.voice && !last && st.age === '4-6') speak(s.text[i]);
+ $('#pv').onclick = () => { beep('tap'); storySlides(s, i - 1); };
+ const nx = $('#nx'); if (nx) nx.onclick = () => { beep('tap'); storySlides(s, i + 1); };
+ const lp = $('#lp'); if (lp) lp.onclick = () => { if (useHeart()) runLevel(s); };
+}
+
+// ---------- motor de jogo ----------
+let timerId = null, rafId = null, onLeave = null, cleanup = [];
+function stopGame() { clearInterval(timerId); timerId = null; cancelAnimationFrame(rafId); rafId = null; onLeave = null; cleanup.forEach(f => f()); cleanup = []; }
+function startTimer(sec, onEnd) { clearInterval(timerId); let left = sec * 4; const total = left; setBar(1); timerId = setInterval(() => { left--; setBar(left / total); if (left <= 0) { clearInterval(timerId); timerId = null; onEnd(); } }, 250); }
+const setBar = p => { const b = $('#tb'); if (b) { b.style.width = (p * 100) + '%'; b.classList.toggle('low', p < .25); } };
+document.addEventListener('visibilitychange', () => { if (document.hidden && onLeave) onLeave(); });
+function gameShell(type, sub, body, quit) {
+ stopGame(); const g = GAMES[type];
+ app.innerHTML = `<div class="game" style="--gc:${g.color}"><div class="gtop"><button class="x" id="gx">✕</button><div class="gt">${g.icon} ${g.name}</div><div class="gs" id="gscore">${sub || ''}</div></div><div class="timer"><i id="tb"></i></div><div class="gbody">${body}</div></div>`;
+ $('#gx').onclick = () => { modal(`<div class="big">🤔</div><h2>Sair do jogo?</h2><p>Você vai perder o progresso desta partida.</p><button class="btn" data-close>Continuar jogando</button><button class="btn ghost" id="q">Sair</button>`); $('#q').onclick = () => { closeModal(); stopGame(); quit(); }; };
+ window.scrollTo(0, 0);
+}
+const score = t => { const e = $('#gscore'); if (e) e.textContent = t; };
+
+// ===== MINIJOGOS ===== cada um: (story, cfg, done(0..1), quit)
+const G = {};
+G.quiz = (s, c, done, quit) => {
+ const qs = shuffle(s.quiz).slice(0, c.nq); let i = 0, ok = 0;
+ const next = () => {
+  if (i >= qs.length) return done(ok / qs.length);
+  const q = qs[i], opts = shuffle(q.slice(1)); let ans = false;
+  gameShell('quiz', `${i + 1}/${qs.length}`, `<div class="qcard pop"><div class="q">${esc(q[0])}</div><button class="say" id="say">🔊</button></div><div class="optg">${opts.map((o, k) => `<button class="opt c${k}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>`, quit);
+  $('#say').onclick = () => speak(q[0] + '. ' + opts.join('. ')); if (st.age === '4-6' && st.voice) speak(q[0]);
+  const fin = (p, why) => { if (ans) return; ans = true; clearInterval(timerId); stopSpeak(); const r = p === q[1]; $$('.opt').forEach(b => { b.disabled = true; if (b.dataset.o === q[1]) b.classList.add('ok'); else if (b.dataset.o === p) b.classList.add('no'); }); beep(r ? 'ok' : 'no'); if (r) { ok++; st.correct++; } if (why) toast(why); i++; setTimeout(next, r ? 800 : 1500); };
+  $$('.opt').forEach(b => b.onclick = () => fin(b.dataset.o));
+  onLeave = () => fin(null, '⚠️ Você saiu do jogo: essa não valeu.');
+  startTimer(c.t, () => fin(null, '⏰ Tempo esgotado!'));
+ };
+ next();
+};
+G.tf = (s, c, done, quit) => {
+ const qs = shuffle(s.quiz).slice(0, 6).map(q => { const t = Math.random() < .5; return { q: q[0], a: t ? q[1] : pick(q.slice(2)), t }; }); let i = 0, ok = 0;
+ const next = () => {
+  if (i >= qs.length) return done(ok / qs.length);
+  const x = qs[i]; let ans = false;
+  gameShell('tf', `${i + 1}/${qs.length}`, `<div class="qcard pop"><div class="q small">${esc(x.q)}</div><div class="tfa">${esc(x.a)}</div></div><div class="tfb"><button class="tfx no2" data-v="0">❌<span>Errado</span></button><button class="tfx yes" data-v="1">✅<span>Certo</span></button></div>`, quit);
+  const fin = v => { if (ans) return; ans = true; clearInterval(timerId); const r = v === x.t; beep(r ? 'ok' : 'no'); if (r) { ok++; st.correct++; } $('.qcard').classList.add(r ? 'good' : 'bad'); $('.tfa').insertAdjacentHTML('afterend', `<div class="tfr">${r ? 'Isso aí! 🎉' : 'Ops!'} ${x.t ? 'Está certo.' : 'A resposta certa é: ' + esc(s.quiz.find(q => q[0] === x.q)[1])}</div>`); i++; setTimeout(next, r ? 900 : 1700); };
+  $$('.tfx').forEach(b => b.onclick = () => fin(b.dataset.v === '1'));
+  onLeave = () => fin(null); startTimer(c.tf, () => fin(null));
+ };
+ next();
+};
+G.memory = (s, c, done, quit) => {
+ const pr = shuffle(s.pairs).slice(0, c.pairs), cards = shuffle(pr.concat(pr).map((p, k) => ({ e: p[0], n: p[1] })));
+ let open = [], found = 0, moves = 0, lock = false;
+ gameShell('memory', '0 pares', `<p class="hint">Vire duas cartas e encontre os pares!</p><div class="mem c${cards.length}">${cards.map((x, k) => `<button class="mc" data-k="${k}"><div class="in"><div class="fr">✝</div><div class="bk"><b>${x.e}</b><small>${esc(x.n)}</small></div></div></button>`).join('')}</div>`, quit);
+ const end = () => { clearInterval(timerId); const eff = Math.min(1, (pr.length * 1.6) / Math.max(1, moves)); setTimeout(() => done(found / pr.length * (.6 + .4 * eff)), 700); };
+ $$('.mc').forEach(b => b.onclick = () => {
+  if (lock || b.classList.contains('open')) return; b.classList.add('open'); beep('flip'); open.push(b);
+  if (open.length === 2) { moves++; const [a, d] = open, ca = cards[+a.dataset.k], cd = cards[+d.dataset.k];
+   if (ca.e === cd.e) { found++; open = []; setTimeout(() => { a.classList.add('got'); d.classList.add('got'); beep('ok'); }, 250); score(`${found} pares`); if (found === pr.length) { beep('win'); end(); } }
+   else { lock = true; setTimeout(() => { a.classList.remove('open'); d.classList.remove('open'); open = []; lock = false; }, 850); } }
+ });
+ startTimer(90, end);
+};
+G.catch = (s, c, done, quit) => {
+ const k = s.catch; gameShell('catch', '0', `<p class="hint">${esc(k.title)}<br><small>Arraste o dedo para mover ${k.who}</small></p><div class="arena" id="ar"><div class="basket" id="bs">${k.who}</div></div>`, quit);
+ const ar = $('#ar'), bs = $('#bs'); let W = ar.clientWidth, Hh = ar.clientHeight, bx = W / 2, items = [], got = 0, bad = 0, spawned = 0, last = performance.now(), acc = 0, over = false;
+ const place = () => { bs.style.transform = `translateX(${bx - 32}px)`; }; place();
+ const mv = e => { const r = ar.getBoundingClientRect(); bx = Math.max(30, Math.min(W - 30, (e.touches ? e.touches[0].clientX : e.clientX) - r.left)); place(); };
+ ar.addEventListener('pointermove', mv); ar.addEventListener('pointerdown', mv); ar.addEventListener('touchmove', e => { e.preventDefault(); mv(e); }, { passive: false });
+ const loop = now => {
+  if (over) return; const dt = Math.min(.05, (now - last) / 1000); last = now; acc += dt * 1000;
+  if (acc > c.catchMs) { acc = 0; const good = Math.random() < .72; const el = document.createElement('div'); el.className = 'fall'; el.textContent = good ? pick(k.good) : pick(k.bad); const x = 24 + Math.random() * (W - 48); el.style.left = (x - 20) + 'px'; ar.appendChild(el); items.push({ el, x, y: -40, v: c.speed * (.8 + Math.random() * .5), good }); if (good) spawned++; }
+  items = items.filter(it => { it.y += it.v * dt; it.el.style.transform = `translateY(${it.y}px)`;
+   if (it.y > Hh - 95 && it.y < Hh - 40 && Math.abs(it.x - bx) < 42) { const r = ar.getBoundingClientRect(); if (it.good) { got++; beep('pop'); floatText(r.left + it.x, r.top + it.y, '+1'); } else { bad++; beep('no'); floatText(r.left + it.x, r.top + it.y, '✗', '#ff4d6d'); bs.classList.add('shake'); setTimeout(() => bs.classList.remove('shake'), 350); } it.el.remove(); score(`${got} ✓${bad ? ' · ' + bad + ' ✗' : ''}`); return false; }
+   if (it.y > Hh) { it.el.remove(); return false; } return true; });
+  rafId = requestAnimationFrame(loop);
+ };
+ rafId = requestAnimationFrame(loop);
+ startTimer(25, () => { over = true; cancelAnimationFrame(rafId); const sc = Math.max(0, Math.min(1, got / Math.max(4, spawned * .75)) - bad * .1); toast(`Você pegou ${got}!`); setTimeout(() => done(sc), 900); });
+};
+const noAcc = w => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+G.words = (s, c, done, quit) => {
+ const N = c.ws, D = [[0, 1], [1, 0], [1, 1], [-1, 1], [0, -1], [-1, 0]].slice(0, c.dirs);
+ let words = shuffle(s.words.map(w => noAcc(w[0])).filter(w => w.length <= N)).slice(0, c.wn), grid, placed;
+ for (let tries = 0; tries < 50; tries++) { grid = Array.from({ length: N }, () => Array(N).fill('')); placed = []; let okAll = true;
+  for (const w of words) { let ok = false; for (let t = 0; t < 200 && !ok; t++) { const [dr, dc] = pick(D), r0 = Math.floor(Math.random() * N), c0 = Math.floor(Math.random() * N), cells = []; for (let k = 0; k < w.length; k++) { const r = r0 + dr * k, cc = c0 + dc * k; if (r < 0 || r >= N || cc < 0 || cc >= N || (grid[r][cc] && grid[r][cc] !== w[k])) { cells.length = 0; break; } cells.push([r, cc]); } if (cells.length === w.length) { cells.forEach(([r, cc], k) => grid[r][cc] = w[k]); placed.push({ w, cells }); ok = true; } } if (!ok) { okAll = false; break; } }
+  if (okAll) break; }
+ const L = 'ABCDEFGHIJLMNOPRSTUVZ'; grid.forEach(row => row.forEach((x, i) => { if (!x) row[i] = pick(L.split('')); }));
+ let first = null, found = 0;
+ gameShell('words', `0/${placed.length}`, `<p class="hint">Toque na primeira e na última letra da palavra.</p><div class="wl">${placed.map((p, i) => `<span id="w${i}">${p.w}</span>`).join('')}</div><div class="ws" style="--n:${N}">${grid.map((row, r) => row.map((x, cc) => `<button class="wc2" data-r="${r}" data-c="${cc}">${x}</button>`).join('')).join('')}</div>`, quit);
+ const cell = (r, cc) => $(`.wc2[data-r="${r}"][data-c="${cc}"]`);
+ const colors = ['#ffd43b', '#8ce99a', '#74c0fc', '#ffa8a8', '#d0bfff', '#ffc078'];
+ $$('.wc2').forEach(b => b.onclick = () => {
+  const r = +b.dataset.r, cc = +b.dataset.c;
+  if (!first) { first = [r, cc]; b.classList.add('sel'); beep('tap'); return; }
+  const [r0, c0] = first; cell(r0, c0).classList.remove('sel'); first = null;
+  const hit = placed.findIndex(p => !p.done && ((p.cells[0][0] === r0 && p.cells[0][1] === c0 && p.cells.at(-1)[0] === r && p.cells.at(-1)[1] === cc) || (p.cells.at(-1)[0] === r0 && p.cells.at(-1)[1] === c0 && p.cells[0][0] === r && p.cells[0][1] === cc)));
+  if (hit >= 0) { const p = placed[hit]; p.done = true; found++; p.cells.forEach(([a, d]) => { const e = cell(a, d); e.classList.add('got'); e.style.background = colors[hit % colors.length]; }); $('#w' + hit).classList.add('got'); beep('ok'); score(`${found}/${placed.length}`); if (found === placed.length) { clearInterval(timerId); beep('win'); setTimeout(() => done(1), 800); } }
+  else { beep('no'); b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 350); }
+ });
+ startTimer(c.ws * 14, () => { toast('⏰ Tempo esgotado!'); placed.forEach(p => !p.done && p.cells.forEach(([a, d]) => cell(a, d).classList.add('miss'))); setTimeout(() => done(found / placed.length), 1400); });
+};
+G.hang = (s, c, done, quit) => {
+ const [w0, hint] = pick(s.words), w = noAcc(w0); let lives = 6, shown = new Set(), over = false;
+ gameShell('hang', '❤️'.repeat(lives), `<div class="qcard pop"><div class="step">💡 Dica</div><div class="q small">${esc(hint)}</div></div><div class="slots" id="sl"></div><div class="kb">${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(l => `<button data-l="${l}">${l}</button>`).join('')}</div>`, quit);
+ const draw = () => { $('#sl').innerHTML = w.split('').map(l => `<span class="${shown.has(l) ? 'on' : ''}">${shown.has(l) || over ? l : ''}</span>`).join(''); score('❤️'.repeat(lives) + '🤍'.repeat(6 - lives)); };
+ const fin = win => { over = true; clearInterval(timerId); draw(); $$('.kb button').forEach(b => b.disabled = true); if (win) { beep('win'); toast('🎉 Você descobriu: ' + w0 + '!'); } else { beep('no'); toast('A palavra era: ' + w0); } setTimeout(() => done(win ? .5 + .5 * lives / 6 : .15), 1600); };
+ draw();
+ $$('.kb button').forEach(b => b.onclick = () => { if (over) return; const l = b.dataset.l; b.disabled = true; if (w.includes(l)) { shown.add(l); b.classList.add('ok'); beep('ok'); draw(); if (w.split('').every(x => shown.has(x))) fin(true); } else { lives--; b.classList.add('no'); beep('no'); draw(); if (lives <= 0) fin(false); } });
+ startTimer(100, () => fin(false));
+};
+G.match = (s, c, done, quit) => {
+ const pr = s.match, L = shuffle(pr.map((p, i) => ({ t: p[0], i }))), R = shuffle(pr.map((p, i) => ({ t: p[1], i })));
+ let sel = null, found = 0, miss = 0; const colors = ['#ffd43b', '#8ce99a', '#74c0fc', '#ffa8a8'];
+ gameShell('match', `0/${pr.length}`, `<p class="hint">Toque num item da esquerda e depois no par dele na direita.</p><div class="mt"><div>${L.map(x => `<button class="ml" data-i="${x.i}">${esc(x.t)}</button>`).join('')}</div><div>${R.map(x => `<button class="mr" data-i="${x.i}">${esc(x.t)}</button>`).join('')}</div></div>`, quit);
+ $$('.ml').forEach(b => b.onclick = () => { if (b.disabled) return; sel = b; $$('.ml').forEach(x => x.classList.toggle('sel', x === b)); beep('tap'); });
+ $$('.mr').forEach(b => b.onclick = () => { if (b.disabled) return; if (!sel) { toast('Escolha primeiro um item da esquerda 👈'); return; }
+  if (sel.dataset.i === b.dataset.i) { const col = colors[found % 4]; [sel, b].forEach(x => { x.disabled = true; x.classList.add('got'); x.style.background = col; x.classList.remove('sel'); }); found++; sel = null; beep('ok'); score(`${found}/${pr.length}`); if (found === pr.length) { clearInterval(timerId); beep('win'); setTimeout(() => done(Math.max(.3, 1 - miss * .12)), 800); } }
+  else { miss++; beep('no'); b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 350); } });
+ startTimer(c.mt, () => { toast('⏰ Tempo esgotado!'); setTimeout(() => done(found / pr.length * .8), 900); });
+};
+function tapOrder(type, sub, { items, inline, sec, prompt }, done, quit) {
+ const sh = shuffle(items.map((t, i) => ({ t, i }))); let pos = 0, miss = 0, over = false;
+ gameShell(type, sub, `<div class="qcard pop"><div class="q small">${prompt}</div></div><div class="ans ${inline ? 'inline' : ''}" id="ans">${inline ? '' : items.map((_, k) => `<div class="slotn">${k + 1}</div>`).join('')}</div><div class="pool ${inline ? 'inline' : ''}" id="pool">${sh.map(o => `<button class="wc" data-i="${o.i}">${esc(o.t)}</button>`).join('')}</div>`, quit);
+ const end = why => { if (over) return; over = true; clearInterval(timerId); if (why) toast(why); setTimeout(() => done(Math.max(0, (pos - miss * .5) / items.length)), 900); };
+ $$('#pool .wc').forEach(b => b.onclick = () => { if (over) return;
+  if (+b.dataset.i === pos) { beep('tap'); b.remove(); if (inline) { const d = document.createElement('div'); d.className = 'wc in pop'; d.textContent = items[pos]; $('#ans').appendChild(d); } else { const sl = $$('#ans .slotn')[pos]; sl.classList.add('fill', 'pop'); sl.innerHTML = `<b>${pos + 1}</b> ${esc(items[pos])}`; } pos++; if (pos === items.length) { beep('win'); end(); } }
+  else { miss++; beep('no'); b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 400); } });
+ onLeave = () => { miss += 2; toast('⚠️ Você saiu do jogo: perdeu pontos.'); };
+ startTimer(sec, () => end('⏰ Tempo esgotado!'));
+}
+G.order = (s, c, done, quit) => tapOrder('order', '', { items: s.events, sec: c.ord, prompt: 'Toque nos acontecimentos na ordem em que aconteceram:' }, done, quit);
+function chunkVerse(text, n) { const w = text.replace(/[“”"]/g, '').split(/\s+/).filter(Boolean); n = Math.min(n, w.length); const out = []; let k = 0; for (let i = 0; i < n; i++) { const take = Math.round((w.length - k) / (n - i)); out.push(w.slice(k, k + take).join(' ')); k += take; } return out; }
+G.verse = (s, c, done, quit) => tapOrder('verse', refLabel(s.verse), { items: chunkVerse(VERSES[s.verse], c.vchunks), inline: true, sec: c.vt, prompt: `Monte o versículo de <b>${refLabel(s.verse)}</b>:` }, done, quit);
+G.books = (s, c, done, quit) => {
+ let round = 0, total = 0;
+ const nx = () => { if (round >= 3) return done(total / 3); const st0 = Math.floor(Math.random() * (BOOKS.length - c.nbk)), items = BOOKS.slice(st0, st0 + c.nbk).map(b => b[1]); round++; tapOrder('books', `Rodada ${round}/3`, { items, inline: true, sec: c.bk, prompt: 'Toque nos livros na ordem em que aparecem na Bíblia:' }, sc => { total += sc; nx(); }, quit); };
+ nx();
+};
+
+// ---------- quebra-cabeça com encaixe ----------
+function jigsaw({ uri, C, R, seed, width, board, tray, placed, avail, onPlace }) {
+ const W = width, H = width * .75, w = W / C, h = H / R, t = Math.min(w, h) * .24, r = rng(seed);
+ const Hs = Array.from({ length: R }, () => Array.from({ length: C }, () => r() < .5 ? 1 : -1)), Vs = Array.from({ length: R }, () => Array.from({ length: C }, () => r() < .5 ? 1 : -1));
+ const edge = (ax, ay, bx, by, nx, ny, s) => { if (!s) return `L${bx} ${by}`; const P = (u, v) => `${(ax + (bx - ax) * u + nx * v).toFixed(2)} ${(ay + (by - ay) * u + ny * v).toFixed(2)}`; s *= t; return `L${P(.36, 0)} C${P(.42, s * .3)} ${P(.18, s)} ${P(.5, s)} C${P(.82, s)} ${P(.58, s * .3)} ${P(.64, 0)} L${bx} ${by}`; };
+ const path = (rr, cc) => { const top = rr > 0 ? -Vs[rr - 1][cc] : 0, bot = rr < R - 1 ? Vs[rr][cc] : 0, rgt = cc < C - 1 ? Hs[rr][cc] : 0, lft = cc > 0 ? -Hs[rr][cc - 1] : 0; return `M0 0 ${edge(0, 0, w, 0, 0, -1, top)} ${edge(w, 0, w, h, 1, 0, rgt)} ${edge(w, h, 0, h, 0, 1, bot)} ${edge(0, h, 0, 0, -1, 0, lft)} Z`; };
+ let uid = Math.random().toString(36).slice(2, 7);
+ const svgPiece = k => { const rr = Math.floor(k / C), cc = k % C, d = path(rr, cc); return `<svg width="${w + 2 * t}" height="${h + 2 * t}" viewBox="${-t} ${-t} ${w + 2 * t} ${h + 2 * t}"><defs><clipPath id="c${uid}${k}"><path d="${d}"/></clipPath></defs><image href="${uri}" x="${-cc * w}" y="${-rr * h}" width="${W}" height="${H}" preserveAspectRatio="none" clip-path="url(#c${uid}${k})"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="1.6"/></svg>`; };
+ board.style.width = W + 'px'; board.style.height = H + 'px';
+ board.innerHTML = `<img class="ghost" src="${uri}" alt=""><svg class="grid" width="${W}" height="${H}">${Array.from({ length: R * C }, (_, k) => `<path transform="translate(${(k % C) * w} ${Math.floor(k / C) * h})" d="${path(Math.floor(k / C), k % C)}" fill="none" stroke="rgba(30,36,64,.18)" stroke-width="1.2" stroke-dasharray="4 3"/>`).join('')}</svg>`;
+ const put = k => { const el = document.createElement('div'); el.className = 'pc placed'; el.innerHTML = svgPiece(k); el.style.left = ((k % C) * w - t) + 'px'; el.style.top = (Math.floor(k / C) * h - t) + 'px'; board.appendChild(el); return el; };
+ placed.forEach(put);
+ tray.innerHTML = '';
+ avail.forEach(k => {
+  const el = document.createElement('div'); el.className = 'pc tr'; el.innerHTML = svgPiece(k); el.style.setProperty('--rot', ((k * 37) % 17 - 8) + 'deg'); tray.appendChild(el);
+  let sx, sy, ox, oy, drag = false;
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); const rc = el.getBoundingClientRect(); ox = e.clientX - rc.left; oy = e.clientY - rc.top; drag = true; el.classList.add('drag'); el.style.position = 'fixed'; el.style.left = rc.left + 'px'; el.style.top = rc.top + 'px'; beep('tap'); });
+  el.addEventListener('pointermove', e => { if (!drag) return; el.style.left = (e.clientX - ox) + 'px'; el.style.top = (e.clientY - oy) + 'px'; });
+  const up = e => { if (!drag) return; drag = false; el.classList.remove('drag'); const br = board.getBoundingClientRect(), rc = el.getBoundingClientRect(); const cx = rc.left + t + w / 2, cy = rc.top + t + h / 2, tx = br.left + (k % C) * w + w / 2, ty = br.top + Math.floor(k / C) * h + h / 2;
+   if (Math.hypot(cx - tx, cy - ty) < Math.max(w, h) * .45) { el.remove(); const p = put(k); p.classList.add('snap'); beep('piece'); onPlace(k); }
+   else { el.style.position = ''; el.style.left = ''; el.style.top = ''; if (rc.top < br.bottom && rc.bottom > br.top) { beep('no'); el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 350); } } };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+ });
+}
+G.jigsaw = (s, c, done, quit) => {
+ const [C, R] = c.jig, N = C * R; let n = 0;
+ gameShell('jigsaw', `0/${N}`, `<p class="hint">Arraste cada peça até o lugar dela!</p><div class="jb" id="jb"></div><div class="jt" id="jt"></div>`, quit);
+ const width = Math.min($('.gbody').clientWidth, 460);
+ jigsaw({ uri: SC.uri(s.scene), C, R, seed: s.id.length * 101 + C, width, board: $('#jb'), tray: $('#jt'), placed: [], avail: shuffle([...Array(N).keys()]), onPlace: () => { n++; score(`${n}/${N}`); if (n === N) { clearInterval(timerId); beep('win'); confetti(); setTimeout(() => done(1), 1100); } } });
+ startTimer(c.jt, () => { toast('⏰ Tempo esgotado!'); setTimeout(() => done(n / N * .8), 900); });
+};
+
+// ---------- fase (4 desafios) ----------
+function runLevel(s) {
+ const c = AGE[st.age], list = s.games, scores = []; let i = 0;
+ const next = () => {
+  if (i >= list.length) return levelResult(s, scores);
+  const g = GAMES[list[i]];
+  app.innerHTML = `<div class="intro" style="--gc:${g.color}"><div class="step">Desafio ${i + 1} de ${list.length}</div><div class="ibig pop">${g.icon}</div><h1>${g.name}</h1><p>${g.desc}</p><div class="gicons">${list.map((x, k) => `<span style="background:${GAMES[x].color};opacity:${k < i ? .45 : 1}" class="${k === i ? 'now' : ''}">${k < i ? '✓' : GAMES[x].icon}</span>`).join('')}</div><button class="btn" id="gogo">Vamos lá! ▶</button></div>`;
+  beep('pop'); $('#gogo').onclick = () => { beep('tap'); G[list[i]](s, c, sc => { scores.push(sc); i++; next(); }, mapScreen); };
+ };
+ next();
+}
+function rewardScreen({ stars, title, msg, pieces, xp, coins = 0, again, back, backLabel }) {
+ stopGame();
+ app.innerHTML = `<div class="intro res"><div class="rchar pop ${stars ? 'jump' : ''}">${body()}</div><h1>${title}</h1><div class="bstars">${[0, 1, 2].map(k => `<span class="${k < stars ? 'on' : ''}" style="animation-delay:${.3 + k * .25}s">★</span>`).join('')}</div><p>${msg}</p>${pieces || xp ? `<div class="reward pop">🪙 +${coins} &nbsp; 🧩 +${pieces} &nbsp; ⭐ +${xp} XP</div>` : ''}<button class="btn green" id="ra">${again[0]}</button><button class="btn ghost" id="rb">${backLabel}</button></div>`;
+ if (stars) { beep('win'); if (stars === 3) confetti(); }
+ $('#ra').onclick = again[1]; $('#rb').onclick = back;
+}
+function levelResult(s, scores) {
+ const pct = scores.reduce((a, b) => a + b, 0) / scores.length, stars = pct >= .85 ? 3 : pct >= .6 ? 2 : pct >= .3 ? 1 : 0;
+ const prev = st.stories[s.id]; let pieces = 0, xp = 0, coins = stars * 5;
+ if (stars) { if (!prev) { pieces = 3 + stars; xp = 20 + stars * 10; coins = 30 + stars * 10; } else { pieces = 1 + Math.max(0, stars - prev.stars); xp = 5 + Math.max(0, stars - prev.stars) * 10; } st.stories[s.id] = { stars: Math.max(stars, prev ? prev.stars : 0) }; st.pieces += pieces; }
+ st.coins += coins; st.played++; save();
+ rewardScreen({ stars, title: stars === 3 ? 'Perfeito!' : stars ? 'Fase completa!' : 'Quase lá!', msg: stars ? `Você acertou ${Math.round(pct * 100)}% dos desafios de "${s.title}".` : 'Veja a história de novo e tente outra vez. Você consegue!', pieces, xp, coins, again: stars ? ['🧩 Montar o quebra-cabeça', puzzleScreen] : ['📖 Ver a história', () => storySlides(s)], back: mapScreen, backLabel: '🗺️ Voltar ao mapa' });
+ if (xp) addXP(xp);
+}
+
+// ---------- jogos livres ----------
+function gamesScreen() {
+ const u = Math.max(1, unlockedIdx());
+ shell(`<h2 class="title">🎮 Jogos</h2><p class="sub">Jogue com as histórias que você já liberou. Cada partida usa ❤️ 1.</p><div class="gg">${Object.entries(GAMES).map(([k, g]) => `<button class="gcard pop" data-g="${k}" style="--gc:${g.color}"><span class="gi">${g.icon}</span><b>${g.name}</b><small>${g.desc}</small>${st.best[k] ? `<em>⭐ ${st.best[k]}%</em>` : ''}</button>`).join('')}</div>`, 'games');
+ $$('.gcard').forEach(b => b.onclick = () => { beep('tap'); playFree(b.dataset.g, u); });
+}
+function playFree(type, u) {
+ if (!useHeart()) return;
+ const pool = STORIES.slice(0, Math.min(STORIES.length, u + 1)).filter(s => type !== 'jigsaw' || true), s = pick(pool), c = AGE[st.age];
+ G[type](s, c, sc => {
+  const stars = sc >= .85 ? 3 : sc >= .6 ? 2 : sc >= .3 ? 1 : 0, pieces = stars, xp = 5 + stars * 3, coins = 2 + stars * 5; st.pieces += pieces; st.coins += coins; st.best[type] = Math.max(st.best[type] || 0, Math.round(sc * 100)); st.played++; save();
+  rewardScreen({ stars, title: stars ? 'Muito bem!' : 'Boa tentativa!', msg: `${GAMES[type].name}${type === 'books' ? '' : ' · ' + s.title}: ${Math.round(sc * 100)}%`, pieces, xp, coins, again: ['🔁 Jogar de novo · ❤️ 1', () => playFree(type, u)], back: gamesScreen, backLabel: '🎮 Outros jogos' });
+  addXP(xp);
+ }, gamesScreen);
+}
+
+// ---------- quebra-cabeça grande (peças ganhas) ----------
+function puzzleScreen() {
+ const all = st.big.i >= PUZZLES.length;
+ if (all) { shell(`<h2 class="title">🧩 Quebra-cabeças</h2><div class="card center"><div class="ibig">🏆</div><h2>Você completou todos!</h2><p class="note">Novos quebra-cabeças chegam nas próximas versões.</p></div>${album()}`, 'puzzle'); return; }
+ const key = PUZZLES[st.big.i], s = STORIES.find(x => x.scene === key), N = BIG.C * BIG.R, placed = st.big.placed;
+ const rem = [...Array(N).keys()].filter(k => !placed.includes(k)).sort((a, b) => ((a * 7 + 3) % N) - ((b * 7 + 3) % N));
+ const avail = rem.slice(0, Math.min(st.pieces, rem.length, 8));
+ shell(`<h2 class="title">🧩 ${s.title}</h2><div class="prog"><i style="width:${placed.length / N * 100}%"></i><span>${placed.length}/${N} peças</span></div><div class="jb big" id="jb"></div>
+ <div class="card mini">${st.pieces ? `Arraste as peças até o lugar certo! Você tem <b>${st.pieces}</b> peça${st.pieces > 1 ? 's' : ''}.` : `<b>Sem peças agora.</b> Ganhe peças abrindo o baú diário, vencendo fases, jogando e lendo o versículo do dia!`}</div>
+ <div class="jt" id="jt"></div><h3 class="title sm">🏅 Meu álbum</h3>${album()}`, 'puzzle');
+ const width = Math.min($('.scr').clientWidth - 28, 480);
+ jigsaw({ uri: SC.uri(key), C: BIG.C, R: BIG.R, seed: 777 + st.big.i, width, board: $('#jb'), tray: $('#jt'), placed, avail, onPlace: k => {
+  st.big.placed.push(k); st.pieces--; save(); renderTop();
+  if (st.big.placed.length >= N) { st.bigDone.push(key); st.big = { i: st.big.i + 1, placed: [] }; st.coins += 50; save(); beep('win'); confetti(); addXP(50); setTimeout(() => { puzzleScreen(); modal(`<img class="scene" src="${SC.uri(key)}"><h2>Quebra-cabeça completo!</h2><p>"${s.title}" entrou no seu álbum. 🪙 +50 moedas!</p><div class="verse">“${esc(VERSES[s.verse])}”<cite>${refLabel(s.verse)}</cite></div><button class="btn" data-close>Amém! 🙌</button>`); }, 900); }
+  else { const p = $('.prog'); if (p) { p.querySelector('i').style.width = (st.big.placed.length / N * 100) + '%'; p.querySelector('span').textContent = `${st.big.placed.length}/${N} peças`; } if (!$('#jt').children.length) setTimeout(puzzleScreen, 500); }
+ } });
+}
+function album() { return `<div class="album">${PUZZLES.map((k, i) => st.bigDone.includes(k) ? `<div style="background-image:url('${SC.uri(k)}')"></div>` : `<div>${i === st.big.i ? '🧩' : '🔒'}</div>`).join('')}</div>`; }
+
+// ---------- versículo do dia ----------
+function verseScreen() {
+ const r = DAILY[dayNum(today()) % DAILY.length], got = st.verseDay === today();
+ shell(`<h2 class="title">✨ Versículo do dia</h2><div class="card"><div class="verse big">“${esc(VERSES[r])}”<cite>${refLabel(r)} · Bíblia Livre</cite></div><button class="btn ghost" id="sv">🔊 Ouvir</button>${got ? `<p class="note center">✅ Você já ganhou o prêmio de hoje. Volte amanhã para um novo versículo!</p>` : `<button class="btn green" id="gv">Li e vou guardar no coração! ❤️+1 🧩+1 🪙+10</button>`}</div>`, 'verse');
+ $('#sv').onclick = () => speak(VERSES[r] + '. ' + refLabel(r));
+ const g = $('#gv'); if (g) g.onclick = () => { st.verseDay = today(); regen(); st.hearts = Math.min(MAXH + 2, st.hearts + 1); st.pieces++; st.coins += 10; save(); beep('win'); confetti(); addXP(5); verseScreen(); toast('❤️ +1 · 🧩 +1 · 🪙 +10'); };
+}
+
+// ---------- perfil ----------
+function profile() {
+ modal(`<div class="stage">${body()}</div><h2>${esc(st.name)}</h2><p>${CHARS[st.char].name} · Nível ${level()}</p><div class="xpbar"><i style="width:${lvlPct()}%"></i></div><div class="statg"><div><b>${Object.keys(st.stories).length}</b>fases</div><div><b>${totalStars()}</b>estrelas</div><div><b>${st.coins}</b>moedas</div><div><b>${st.streak}</b>dias seguidos</div></div><button class="btn" id="tos">🛍️ Ir à loja</button><button class="btn ghost" data-close>Fechar</button>`);
+ $('#tos').onclick = () => { closeModal(); shopScreen(); };
+}
+
+// ---------- loja ----------
+let shopCat = 'char', tryOn = null;
+function shopScreen() {
+ const items = shopCat === 'char' ? Object.entries(CHARS).map(([k, c]) => ({ id: k, cat: 'char', name: c.name, price: c.price })) : ITEMS.filter(i => i.cat === shopCat);
+ const prevChar = tryOn && tryOn.cat === 'char' ? tryOn.id : st.char, prevEq = Object.assign({}, st.eq); if (tryOn && tryOn.cat !== 'char') prevEq[tryOn.cat] = tryOn.id;
+ const owns = id => st.owned.includes(id), wearing = it => it.cat === 'char' ? st.char === it.id : st.eq[it.cat] === it.id;
+ const sel = tryOn || null;
+ shell(`<h2 class="title">🛍️ Loja</h2><div class="shopstage"><div class="stage">${avatarSVG(prevChar, prevEq, 'full')}</div><div class="coinbig">🪙 ${st.coins}<small>moedas</small></div>
+ ${sel ? `<div class="selbox"><b>${esc(sel.name)}</b>${owns(sel.id) ? (wearing(sel) ? `<button class="btn ghost" id="off">${sel.cat === 'char' ? 'Você está usando' : 'Tirar'}</button>` : `<button class="btn green" id="wear">Usar</button>`) : `<button class="btn" id="buy">Comprar · 🪙 ${sel.price}</button>`}</div>` : `<p class="note2">Toque num item para experimentar!</p>`}</div>
+ <div class="cats">${CATS.map(([k, i, l]) => `<button data-c="${k}" class="${k === shopCat ? 'on' : ''}"><span>${i}</span>${l}</button>`).join('')}</div>
+ <div class="items">${items.map(it => { const eq = Object.assign({}, st.eq); if (it.cat !== 'char') eq[it.cat] = it.id; const pv = avatarSVG(it.cat === 'char' ? it.id : st.char, it.cat === 'char' ? {} : eq, it.cat === 'char' || it.cat === 'hat' ? 'head' : 'full'); return `<button class="it ${sel && sel.id === it.id ? 'sel' : ''} ${wearing(it) ? 'wear' : ''}" data-i="${it.id}"><span class="pv">${pv}</span><b>${esc(it.name)}</b><em>${wearing(it) ? '✓ Usando' : owns(it.id) ? 'Seu' : (it.price ? '🪙 ' + it.price : 'Grátis')}</em></button>`; }).join('')}</div>
+ <p class="note center" style="color:#fff">Ganhe moedas vencendo fases, jogando, abrindo o baú e lendo o versículo do dia.</p>`, 'shop');
+ $$('.cats button').forEach(b => b.onclick = () => { shopCat = b.dataset.c; tryOn = null; beep('tap'); shopScreen(); });
+ $$('.it').forEach(b => b.onclick = () => { const id = b.dataset.i; tryOn = items.find(x => x.id === id); beep('tap'); const y = scrollY; shopScreen(); window.scrollTo(0, y); });
+ const by = $('#buy'); if (by) by.onclick = () => {
+  if (st.coins < sel.price) { beep('no'); modal(`<div class="big">🪙</div><h2>Faltam moedas</h2><p>Você precisa de mais <b>${sel.price - st.coins}</b> moedas. Jogue as fases e os jogos para ganhar!</p><button class="btn" data-close>Vou jogar!</button>`); return; }
+  modal(`<div class="stage sm">${avatarSVG(sel.cat === 'char' ? sel.id : st.char, sel.cat === 'char' ? st.eq : Object.assign({}, st.eq, { [sel.cat]: sel.id }), 'full')}</div><h2>Comprar ${esc(sel.name)}?</h2><p>Custa 🪙 ${sel.price}. Você tem 🪙 ${st.coins}.</p><button class="btn green" id="ok">Comprar!</button><button class="btn ghost" data-close>Agora não</button>`);
+  $('#ok').onclick = () => { st.coins -= sel.price; st.owned.push(sel.id); if (sel.cat === 'char') st.char = sel.id; else st.eq[sel.cat] = sel.id; save(); closeModal(); beep('win'); confetti(); toast('🎉 Comprado e vestido!'); tryOn = null; shopScreen(); };
+ };
+ const wr = $('#wear'); if (wr) wr.onclick = () => { if (sel.cat === 'char') st.char = sel.id; else st.eq[sel.cat] = sel.id; save(); beep('ok'); tryOn = null; shopScreen(); };
+ const of = $('#off'); if (of) of.onclick = () => { if (sel.cat !== 'char') { delete st.eq[sel.cat]; save(); beep('tap'); } tryOn = null; shopScreen(); };
+}
+
+// ---------- área dos responsáveis ----------
+function parents() {
+ const mins = Math.floor((st.time.d === today() ? st.time.s : 0) / 60);
+ shell(`<h2 class="title">⚙️ Área dos responsáveis</h2>
+ <div class="card"><h3>Progresso de ${esc(st.name)}</h3><div class="list">
+  <div class="lrow"><span>Fases concluídas</span><span>${Object.keys(st.stories).length}/${STORIES.length}</span></div>
+  <div class="lrow"><span>Estrelas</span><span>${totalStars()}/${STORIES.length * 3}</span></div>
+  <div class="lrow"><span>Respostas certas</span><span>${st.correct}</span></div>
+  <div class="lrow"><span>Moedas</span><span>${st.coins}</span></div>
+  <div class="lrow"><span>Partidas jogadas</span><span>${st.played}</span></div>
+  <div class="lrow"><span>Quebra-cabeças completos</span><span>${st.bigDone.length}/${PUZZLES.length}</span></div>
+  <div class="lrow"><span>Dias seguidos</span><span>${st.streak}</span></div>
+  <div class="lrow"><span>Tempo de uso hoje</span><span>${mins} min</span></div></div></div>
+ <div class="card"><h3>⏳ Tempo de tela por dia</h3><div class="opts" id="lim">${[15, 30, 45, 60, 0].map(m => `<button data-m="${m}" class="${st.limit === m ? 'on' : ''}">${m ? m + ' min' : 'Sem limite'}</button>`).join('')}</div><p class="note">Sugerimos de 20 a 30 minutos por dia. Quando o tempo acaba, o app convida a criança a descansar.</p></div>
+ <div class="card"><h3>🎂 Faixa de idade</h3><div class="opts" id="age">${Object.keys(AGE).map(k => `<button data-g="${k}" class="${st.age === k ? 'on' : ''}">${k} anos</button>`).join('')}</div><p class="note">Muda o tempo, a velocidade e o tamanho dos jogos. Em 4–6 anos, as histórias e perguntas são lidas em voz alta.</p></div>
+ <div class="card"><h3>🔊 Som</h3><div class="opts"><button id="snd" class="${st.sound ? 'on' : ''}">Efeitos: ${st.sound ? 'ligados' : 'desligados'}</button><button id="vc" class="${st.voice ? 'on' : ''}">Leitura automática: ${st.voice ? 'ligada' : 'desligada'}</button></div></div>
+ <div class="card"><h3>💾 Cópia de segurança</h3><p class="note">Nada é enviado para a internet. Para trocar de celular, copie o código e cole no novo aparelho.</p><button class="btn ghost" id="exp">Gerar código de backup</button><textarea id="bk" placeholder="Cole aqui um código de backup para restaurar"></textarea><button class="btn ghost" id="imp">Restaurar a partir do código</button></div>
+ <div class="card"><h3>🔒 Privacidade</h3><p class="note">Este app não coleta, não envia e não vende nenhum dado. Não tem anúncios, chat nem compras. O progresso fica salvo só neste aparelho. Para controle extra, use também o controle parental do celular (Family Link no Android ou Tempo de Uso no iPhone).</p><p class="note">Versículos: Bíblia Livre (BLIVRE), © Diego Santos, Mario Sérgio e Marco Teles, licença Creative Commons Atribuição 4.0. Histórias, jogos e ilustrações: conteúdo original.</p><button class="btn ghost red" id="rst">Apagar todo o progresso</button></div>
+ <button class="btn" id="back">◀ Voltar ao jogo</button>`, '');
+ $$('#lim [data-m]').forEach(b => b.onclick = () => { st.limit = +b.dataset.m; restShown = false; save(); parents(); });
+ $$('#age [data-g]').forEach(b => b.onclick = () => { st.age = b.dataset.g; save(); parents(); });
+ $('#snd').onclick = () => { st.sound = !st.sound; save(); parents(); }; $('#vc').onclick = () => { st.voice = !st.voice; save(); parents(); };
+ $('#back').onclick = mapScreen;
+ $('#exp').onclick = () => { const code = btoa(unescape(encodeURIComponent(JSON.stringify(st)))); $('#bk').value = code; $('#bk').select(); try { navigator.clipboard.writeText(code).then(() => toast('Código copiado!'), () => toast('Copie o código da caixa.')); } catch (e) { toast('Copie o código da caixa.'); } };
+ $('#imp').onclick = () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#bk').value.trim())))); if (!o || o.v !== 2) throw 0; st = Object.assign(fresh(), o); save(); toast('Progresso restaurado!'); mapScreen(); } catch (e) { toast('Código inválido.'); } };
+ $('#rst').onclick = () => { modal(`<div class="big">⚠️</div><h2>Apagar tudo?</h2><p>Todo o progresso deste aparelho será apagado. Isso não pode ser desfeito.</p><button class="btn red2" id="yes">Sim, apagar</button><button class="btn ghost" data-close>Cancelar</button>`); $('#yes').onclick = () => { st = fresh(); save(); closeModal(); onboarding(); }; };
+}
+
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+mapScreen();
