@@ -20,10 +20,16 @@ const today = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 
 const dayNum = s => Math.floor(new Date(s + 'T12:00:00').getTime() / 864e5);
 function fresh() { return { v: 2, name: '', avatar: '🦁', age: '7-9', hearts: MAXH, heartTs: Date.now(), pieces: 3, big: { i: 0, placed: [], n: 28 }, bigDone: [], stories: {}, best: {}, xp: 0, streak: 0, lastDay: '', verseDay: '', time: { d: '', s: 0, extra: 0 }, limit: 30, sound: true, voice: true, correct: 0, played: 0, coins: 50, owned: ['ovelha', 'leao'], char: 'ovelha', eq: {} }; }
 let st = load() || fresh();
-if (st.big && st.big.n !== BIG.C * BIG.R) { st.big = { i: st.big.i || 0, placed: [], n: BIG.C * BIG.R }; }
-st.mem = st.mem || {}; st.vers = st.vers || {};
+
 if (st.v === 2 && st.coins === undefined) { Object.assign(st, { coins: 50, owned: ['ovelha', 'leao'], char: 'ovelha', eq: {} }); save(); }
 if (st.v !== 2) { st = Object.assign(fresh(), { name: st.name, avatar: st.avatar, age: st.age, xp: st.xp || 0, streak: st.streak || 0, lastDay: st.lastDay || '', stories: st.stories || {}, pieces: st.pieces || 3, limit: st.limit ?? 30, sound: st.sound ?? true }); save(); }
+function ensure() {
+if (st.big && st.big.n !== BIG.C * BIG.R) { st.big = { i: st.big.i || 0, placed: [], n: BIG.C * BIG.R }; }
+ st.mem = st.mem || {}; st.vers = st.vers || {};
+ st.ctl = Object.assign({ limitWd: st.limit ?? 30, limitWe: st.limit ?? 45, from: 7, to: 21, hours: false, pauseEvery: 0, pauseLen: 5, pin: null, rec: null, tamper: [], hist: {} }, st.ctl || {});
+ st.day = st.day || {};
+}
+ensure();
 
 // ---------- utilidades ----------
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -54,25 +60,82 @@ function addCoins(n, why) { st.coins += n; save(); renderTop(); if (why) toast(`
 const head = (sz = 44) => `<span class="hd" style="width:${sz}px;height:${sz}px">${avatarSVG(st.char, st.eq, 'head')}</span>`;
 const body = () => avatarSVG(st.char, st.eq, 'full');
 
-// ---------- tempo de tela ----------
-let restShown = false;
+// ---------- tempo de tela, horários, pausas e proteção contra burlas ----------
+let lockOn = null, tamperSession = false, sess = 0, pauseUntil = 0;
+const isWeekend = () => [0, 6].includes(new Date().getDay());
+const todayLimit = () => isWeekend() ? st.ctl.limitWe : st.ctl.limitWd;
+const fmtMin = s => Math.floor(s / 60) + ' min';
+function logTamper(tipo) { const t = st.ctl.tamper; t.unshift({ when: new Date().toLocaleString('pt-BR'), tipo }); t.length = Math.min(t.length, 20); save(); }
+function lockReason() {
+ const now = Date.now();
+ if (pauseUntil > now) return 'pause';
+ const lim = todayLimit(); if (lim && st.time.s >= (lim + st.time.extra) * 60) return 'limit';
+ if (st.ctl.hours && !(st.ctl.hoursOk > now)) { const h = new Date().getHours(); if (h < st.ctl.from || h >= st.ctl.to) return 'hours'; }
+ return null;
+}
+function showLock(r) {
+ if (lockOn === r) { if (r === 'pause') { const e = $('#lkt'); if (e) { const s = Math.max(0, Math.ceil((pauseUntil - Date.now()) / 1000)); e.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } } return; }
+ hideLock(); lockOn = r; stopGame(); stopSpeak(); closeModal();
+ const M = { limit: ['🌙', 'Hora de descansar!', 'Você já jogou o tempo combinado para hoje. Que tal brincar lá fora, ajudar em casa ou contar a história de hoje para alguém? Volte amanhã! 😊'],
+  hours: ['⏰', 'Fora do horário combinado', `O app pode ser usado das ${st.ctl.from}h às ${st.ctl.to}h. Até mais tarde! 😊`],
+  pause: ['👀', 'Pausa para descansar', 'Descanse os olhos, beba água e se alongue um pouquinho! O jogo volta em <b id="lkt">5:00</b>.'] }[r];
+ const d = document.createElement('div'); d.className = 'lockscr'; d.id = 'lock';
+ d.innerHTML = `<div class="modal"><div class="big">${M[0]}</div><h2>${M[1]}</h2><p>${M[2]}</p><button class="btn ghost" id="lkp">🔒 Responsável: liberar</button></div>`;
+ document.body.appendChild(d);
+ $('#lkp').onclick = () => parentGate(() => {
+  if (r === 'pause') { pauseUntil = 0; sess = 0; hideLock(); return; }
+  modal(`<div class="big">🔓</div><h2>Liberar mais tempo</h2><div class="opts">${[15, 30, 60].map(m => `<button data-x="${m}">+${m} min</button>`).join('')}</div><button class="btn ghost" data-close>Cancelar</button>`);
+  $$('[data-x]').forEach(b => b.onclick = () => { const m = +b.dataset.x; if (r === 'limit') st.time.extra += m; else st.ctl.hoursOk = Date.now() + m * 60e3; save(); closeModal(); hideLock(); mapScreen(); });
+ });
+}
+function hideLock() { const e = $('#lock'); if (e) e.remove(); lockOn = null; }
 function tick() {
  if (document.hidden || !st.name) return;
- const d = today(); if (st.time.d !== d) st.time = { d, s: 0, extra: 0 };
- st.time.s++; if (st.time.s % 10 === 0) save();
+ const now = Date.now();
+ if (st.lastTs) { const dl = now - st.lastTs; if (dl < -60e3) { logTamper('Relógio do aparelho voltou para trás'); tamperSession = true; st.heartTs = now; } else if (dl > 10 * 60e3) { logTamper('Relógio do aparelho foi adiantado'); tamperSession = true; st.heartTs = now; } }
+ if (st.maxTs && now < st.maxTs - 5 * 60e3 && !tamperSession) { logTamper('Data/hora do aparelho mais antiga que o último uso'); tamperSession = true; }
+ st.lastTs = now; st.maxTs = Math.max(st.maxTs || 0, now);
+ const d = tamperSession && st.time.d ? st.time.d : today();
+ if (st.time.d !== d) st.time = { d, s: 0, extra: 0 };
+ if (!lockOn) { st.time.s++; sess++; }
+ st.ctl.hist[d] = st.time.s; const ks = Object.keys(st.ctl.hist).sort(); while (ks.length > 14) delete st.ctl.hist[ks.shift()];
+ if (st.ctl.pauseEvery && sess >= st.ctl.pauseEvery * 60 && !pauseUntil) { pauseUntil = now + st.ctl.pauseLen * 60e3; sess = 0; }
+ if (pauseUntil && pauseUntil <= now) { pauseUntil = 0; if (lockOn === 'pause') { hideLock(); toast('Pausa terminada! Bom jogo! 🎉'); } }
+ if (st.time.s % 10 === 0) save();
  if (st.time.s % 5 === 0) renderTop();
- const lim = st.limit ? (st.limit + st.time.extra) * 60 : 0;
- if (lim && st.time.s >= lim && !restShown) { restShown = true; stopGame(); stopSpeak(); modal(`<div class="big">🌙</div><h2>Hora de descansar!</h2><p>Você já jogou o tempo de hoje. Que tal brincar lá fora, ajudar em casa ou contar a história de hoje para alguém?</p><p>Volte amanhã para mais aventuras! 😊</p><button class="btn ghost" id="more">Sou responsável: liberar +15 min</button>`, false); $('#more').onclick = () => parentGate(() => { st.time.extra += 15; save(); restShown = false; closeModal(); go('map'); }); }
+ const r = lockReason(); if (r) showLock(r); else if (lockOn) hideLock();
 }
 setInterval(tick, 1000);
 
 // ---------- modais ----------
 function modal(html, closable = true, cls = '') { closeModal(); const o = document.createElement('div'); o.className = 'ov'; o.id = 'ov'; o.innerHTML = `<div class="modal ${cls}">${html}</div>`; o.addEventListener('click', e => { if (e.target.closest('[data-close]') || (closable && e.target === o)) closeModal(); }); document.body.appendChild(o); return o; }
 function closeModal() { const o = $('#ov'); if (o) o.remove(); }
+function keypad(title, sub, len, onDone, extra = '') {
+ let v = '';
+ modal(`<div class="big">👨‍👩‍👧</div><h2>${title}</h2><p>${sub}</p><div class="pinbox" id="pb">${'<i></i>'.repeat(len)}</div><div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, 'OK'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>${extra}<button class="btn ghost" data-close>Cancelar</button>`);
+ const draw = () => $$('#pb i').forEach((e, i) => e.classList.toggle('on', i < v.length));
+ $$('[data-k]').forEach(btn => btn.onclick = () => { const k = btn.dataset.k; if (k === '⌫') v = v.slice(0, -1); else if (k === 'OK') { if (v.length === len) { const x = v; v = ''; draw(); onDone(x); } } else if (v.length < len) { v += k; if (v.length === len) { draw(); const x = v; v = ''; setTimeout(() => { draw(); onDone(x); }, 120); return; } } draw(); });
+}
+const shakePin = () => { const e = $('#pb'); if (e) { e.classList.add('shake'); setTimeout(() => e && e.classList.remove('shake'), 400); } };
+function setupPin(ok, change) {
+ keypad(change ? 'Novo PIN' : 'Crie o PIN dos responsáveis', 'Escolha 4 números que só os adultos saibam. Ele protege o tempo de tela e as configurações.', 4, p1 => {
+  keypad('Confirme o PIN', 'Digite os mesmos 4 números de novo.', 4, p2 => {
+   if (p1 !== p2) { toast('Os PINs não são iguais. Tente de novo.'); setupPin(ok, change); return; }
+   st.ctl.pin = p1; if (!st.ctl.rec || !change) st.ctl.rec = Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join(''); save();
+   modal(`<div class="big">📝</div><h2>Anote o código de recuperação</h2><p>Se esquecer o PIN, use este código para criar outro. Guarde num lugar que a criança não veja.</p><div class="reccode">${st.ctl.rec}</div><button class="btn green" id="okr">Já anotei</button>`, false);
+   $('#okr').onclick = () => { closeModal(); ok && ok(); };
+  });
+ });
+}
 function parentGate(ok) {
- const a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4); let v = '';
- modal(`<div class="big">👨‍👩‍👧</div><h2>Área dos responsáveis</h2><p>Para continuar, responda: quanto é <b>${a} × ${b}</b>?</p><input class="inp" id="gv" readonly><div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, 'OK'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div><button class="btn ghost" data-close>Cancelar</button>`);
- $$('[data-k]').forEach(btn => btn.onclick = () => { const k = btn.dataset.k; if (k === '⌫') v = v.slice(0, -1); else if (k === 'OK') { if (+v === a * b) { closeModal(); ok(); } else { v = ''; $('#gv').classList.add('shake'); setTimeout(() => $('#gv') && $('#gv').classList.remove('shake'), 400); } } else if (v.length < 3) v += k; $('#gv').value = v; });
+ if (!st.ctl.pin) return setupPin(ok);
+ if ((st.ctl.lockUntil || 0) > Date.now()) { modal(`<div class="big">⏳</div><h2>Muitas tentativas</h2><p>Aguarde 1 minuto e tente de novo.</p><button class="btn" data-close>Ok</button>`); return; }
+ keypad('Área dos responsáveis', 'Digite o PIN de 4 números.', 4, p => {
+  if (p === st.ctl.pin) { st.ctl.fails = 0; save(); closeModal(); ok(); return; }
+  st.ctl.fails = (st.ctl.fails || 0) + 1; beep('no'); shakePin();
+  if (st.ctl.fails >= 5) { st.ctl.fails = 0; st.ctl.lockUntil = Date.now() + 60e3; logTamper('5 tentativas erradas de PIN'); save(); closeModal(); toast('Muitas tentativas. Aguarde 1 minuto.'); }
+ }, `<button class="btn ghost" id="forgot">Esqueci o PIN</button>`);
+ $('#forgot').onclick = () => { modal(`<div class="big">🔑</div><h2>Recuperar o PIN</h2><p>Digite o código de recuperação que você anotou.</p><input class="inp" id="rc" maxlength="6" autocapitalize="characters" style="text-transform:uppercase"><button class="btn green" id="rcok">Continuar</button><button class="btn ghost" data-close>Cancelar</button>`); $('#rcok').onclick = () => { if ($('#rc').value.trim().toUpperCase() === st.ctl.rec) { closeModal(); setupPin(ok, true); } else { toast('Código incorreto.'); beep('no'); } }; };
 }
 
 const hoje = () => { const s = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1); };
@@ -103,6 +166,8 @@ function onboarding() {
 const greet = () => { const h = new Date().getHours(); return h < 5 || h >= 18 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde'; };
 function daily() {
  const d = today(); if (st.lastDay === d) return;
+ if (st.lastDay && d < st.lastDay) { logTamper('Data do aparelho anterior ao último baú'); return; }
+ if (tamperSession) return;
  const y = today(new Date(Date.now() - 864e5));
  st.streak = st.lastDay === y ? st.streak + 1 : 1; st.lastDay = d; st.hearts = MAXH; st.heartTs = Date.now();
  const bonus = st.streak % 7 === 0 ? 10 : 0, n = 3 + bonus, cn = 20 + (bonus ? 50 : 0); st.pieces += n; st.coins += cn; save(); renderTop();
@@ -110,6 +175,24 @@ function daily() {
  modal(`<h2>${greet()}, ${esc(st.name)}!</h2><p>Seu baú do dia chegou. Toque para abrir!</p><button class="chest" id="chest">🎁</button><div class="week">${[1, 2, 3, 4, 5, 6, 7].map(i => `<span class="${i <= k ? 'on' : ''}">${i === 7 ? '🎁' : i}</span>`).join('')}</div><p>🔥 ${st.streak} dia${st.streak > 1 ? 's' : ''} seguido${st.streak > 1 ? 's' : ''}! No 7º dia o baú vem com prêmio extra!</p>`, false);
  $('#chest').onclick = () => { beep('win'); confetti(); $('#chest').outerHTML = `<div class="reward pop">🧩 +${n} peças &nbsp; 🪙 +${cn} moedas<br>❤️ Energia cheia!</div><button class="btn" data-close>Vamos jogar!</button>`; };
 }
+
+// ---------- missões do dia ----------
+const MISSIONS = [{ k: 'fase', n: 1, t: 'Complete 1 fase do mapa', i: '🗺️' }, { k: 'vers', n: 2, t: 'Monte 2 versículos (100 Versículos)', i: '📜' }, { k: 'catchPts', n: 15, t: 'Faça 15 pontos no Pega-Pega', i: '🧺' }, { k: 'memLv', n: 1, t: 'Passe 1 nível da Memória', i: '🃏' }, { k: 'verse', n: 1, t: 'Leia o versículo do dia', i: '✨' }, { k: 'piece', n: 3, t: 'Coloque 3 peças no quebra-cabeça', i: '🧩' }, { k: 'games', n: 3, t: 'Jogue 3 jogos rápidos', i: '🎮' }];
+function dayData() { const d = today(); if (st.day.d !== d) st.day = { d, claimed: [] }; return st.day; }
+function todayMissions() { const n = dayNum(today()), a = n % 7, b = (n * 3 + 1) % 7, c = (n * 5 + 3) % 7, s = [...new Set([a, b, c])]; for (let k = 0; s.length < 3; k++) if (!s.includes(k)) s.push(k); return s.map(i => MISSIONS[i]); }
+function mission(k, v, max) { const d = dayData(); d[k] = max ? Math.max(d[k] || 0, v) : (d[k] || 0) + v; save(); const m = todayMissions().find(x => x.k === k); if (m && d[k] >= m.n && !d.claimed.includes(k) && !(d['tt' + k])) { d['tt' + k] = 1; setTimeout(() => toast(`🎯 Missão cumprida: ${m.t}! Resgate no mapa.`), 1500); } }
+function missionsDone() { const d = dayData(); return todayMissions().filter(m => (d[m.k] || 0) >= m.n).length; }
+function missionsModal() {
+ const d = dayData(), ms = todayMissions();
+ modal(`<div class="big">🎯</div><h2>Missões de hoje</h2><p>Cumpra as 3 e ganhe um bônus!</p><div class="mlist">${ms.map(m => { const v = Math.min(m.n, d[m.k] || 0), ok = v >= m.n, got = d.claimed.includes(m.k); return `<div class="mi ${ok ? 'ok' : ''}"><span class="mic">${m.i}</span><div><b>${m.t}</b><div class="mbar"><i style="width:${v / m.n * 100}%"></i></div><small>${v}/${m.n}</small></div>${got ? '<em>✓</em>' : ok ? `<button class="btn green sm" data-m="${m.k}">🪙 15</button>` : ''}</div>`; }).join('')}</div>${d.claimed.length === 3 ? '<p><b>🎉 Todas cumpridas! Volte amanhã para novas missões.</b></p>' : ''}<button class="btn" data-close>Fechar</button>`);
+ $$('[data-m]').forEach(b => b.onclick = () => { d.claimed.push(b.dataset.m); st.coins += 15; let bonus = ''; if (d.claimed.length === 3) { st.coins += 20; st.pieces += 2; bonus = ' + bônus 🪙20 🧩2'; confetti(); } save(); beep('win'); toast('🪙 +15' + bonus); renderTop(); missionsModal(); const mb = $('#mbtn'); if (mb) mb.outerHTML = missionBtn(); bindMb(); });
+}
+const missionBtn = () => { const d = dayData(), n = missionsDone(), pend = todayMissions().some(m => (d[m.k] || 0) >= m.n && !d.claimed.includes(m.k)); return `<button class="mbtn ${pend ? 'pend' : ''}" id="mbtn">🎯 <b>${d.claimed.length}/3</b><small>Missões</small></button>`; };
+function bindMb() { const b = $('#mbtn'); if (b) b.onclick = () => { beep('tap'); missionsModal(); }; }
+
+// ---------- dificuldade crescente ----------
+const tierOf = s => Math.min(4, Math.floor(STORIES.indexOf(s) / 10));
+function harder(c0, t) { return Object.assign({}, c0, { t: Math.max(8, c0.t - t * 2), nq: Math.min(7, c0.nq + t), ord: Math.max(25, c0.ord - t * 5), vchunks: Math.min(8, c0.vchunks + Math.ceil(t / 2)), vt: Math.max(30, c0.vt - t * 3), pairs: Math.min(8, c0.pairs + (t >= 2 ? 2 : 0)), catchMs: c0.catchMs * (1 - t * .06), speed: c0.speed * (1 + t * .1), ws: Math.min(10, c0.ws + (t >= 3 ? 1 : 0)), wn: Math.min(6, c0.wn + (t >= 2 ? 1 : 0)), dirs: Math.min(6, c0.dirs + (t >= 3 ? 1 : 0)), jig: t >= 3 ? [c0.jig[0] + 1, c0.jig[1]] : c0.jig, tf: Math.max(4, c0.tf - t * .7), mt: Math.max(20, c0.mt - t * 3) }); }
 
 // ---------- mapa ----------
 function unlockedIdx() { let i = 0; while (i < STORIES.length && st.stories[STORIES[i].id]) i++; return i; }
@@ -127,7 +210,7 @@ function mapScreen() {
  <svg class="path" viewBox="0 0 100 ${H}" preserveAspectRatio="none"><path d="${d}" class="p1"/><path d="${d}" class="p2"/></svg>${dec}
  <div class="nd goal ${done ? 'cur' : ''}" style="left:50%;top:${goal[1]}px">${done ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball gate" id="goal"><span>${done ? '🏰' : '✨'}</span></button><div class="nm">O Céu — a chegada!</div></div>
  ${STORIES.map((s, i) => { const rr = st.stories[s.id], lock = i > u && !rr, cur = i === u; return `<div class="nd ${lock ? 'lock' : ''} ${cur ? 'cur' : ''} ${rr ? 'done' : ''}" style="left:${pts[i][0]}%;top:${pts[i][1]}px">${cur ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball" data-i="${i}"><span>${lock ? '🔒' : s.emoji}</span></button><div class="nm">${i + 1}. ${s.title}</div><div class="stars">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : ''}</div></div>`; }).join('')}
- <div class="soon" style="top:${pts[n - 1][1] - 95}px">🚧 Mais fases chegando!</div><div class="start" style="top:${H - 36}px">🏁 Início da jornada</div></div>`, 'map');
+ <div class="soon" style="top:${pts[n - 1][1] - 95}px">🚧 Mais fases chegando!</div><div class="start" style="top:${H - 36}px">🏁 Início da jornada</div></div>${missionBtn()}`, 'map'); bindMb();
  $$('.ball[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (i > u && !st.stories[STORIES[i].id]) { toast('🔒 Termine a fase anterior para liberar!'); beep('no'); return; } beep('tap'); levelSheet(STORIES[i]); });
  $('#goal').onclick = () => { beep('tap');
   if (!done) { modal(`<div class="big">☁️✨</div><h2>O Céu</h2><p>Esse é o fim da jornada! Complete todas as fases para chegar lá.</p><p><b>Faltam ${n - u} fase${n - u > 1 ? 's' : ''}.</b></p><div class="verse">“${esc(VERSES['JHN 14:2'])}”<cite>${refLabel('JHN 14:2')} · Bíblia Livre</cite></div><button class="btn" data-close>Vamos continuar!</button>`); return; }
@@ -140,7 +223,7 @@ function mapScreen() {
 function levelSheet(s) {
  const rr = st.stories[s.id];
  modal(`<img class="scene" src="${SC.uri(s.scene)}" alt=""><h2>${s.emoji} ${s.title}</h2><span class="ref">📍 ${s.ref}</span><div class="stars big">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : '☆☆☆'}</div>
- <div class="gicons">${s.games.map(g => `<span style="background:${GAMES[g].color}" title="${GAMES[g].name}">${GAMES[g].icon}</span>`).join('')}</div><p class="note">4 desafios: ${s.games.map(g => GAMES[g].name).join(', ')}</p>
+ <div class="diff">Dificuldade: ${'🔥'.repeat(tierOf(s) + 1)}${'▫️'.repeat(4 - tierOf(s))}</div><div class="gicons">${s.games.map(g => `<span style="background:${GAMES[g].color}" title="${GAMES[g].name}">${GAMES[g].icon}</span>`).join('')}</div><p class="note">4 desafios: ${s.games.map(g => GAMES[g].name).join(', ')}</p>
  <button class="btn blue" id="ls">📖 Ver a história</button><button class="btn green" id="lp">▶ Jogar · ❤️ 1</button>`, true, 'sheet');
  $('#ls').onclick = () => { closeModal(); storySlides(s); }; $('#lp').onclick = () => { closeModal(); if (useHeart()) runLevel(s); };
 }
@@ -239,7 +322,7 @@ G.catch = (s, c, done, quit) => {
   rafId = requestAnimationFrame(loop);
  };
  rafId = requestAnimationFrame(loop);
- startTimer(DUR, () => { over = true; cancelAnimationFrame(rafId); const sc = Math.max(0, Math.min(1, pts / Math.max(8, goodSpawn * .8))); toast(`🧺 ${pts} pontos! Nível ${lvl}`); setTimeout(() => done(sc), 1000); });
+ startTimer(DUR, () => { over = true; cancelAnimationFrame(rafId); const sc = Math.max(0, Math.min(1, pts / Math.max(8, goodSpawn * .8))); toast(`🧺 ${pts} pontos! Nível ${lvl}`); mission('catchPts', pts, true); setTimeout(() => done(sc), 1000); });
 };
 const noAcc = w => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 G.words = (s, c, done, quit) => {
@@ -335,7 +418,7 @@ G.jigsaw = (s, c, done, quit) => {
 
 // ---------- fase (4 desafios) ----------
 function runLevel(s) {
- const c = AGE[st.age], list = s.games, scores = []; let i = 0;
+ const c = harder(AGE[st.age], tierOf(s)), list = s.games, scores = []; let i = 0;
  const next = () => {
   if (i >= list.length) return levelResult(s, scores);
   const g = GAMES[list[i]];
@@ -354,7 +437,7 @@ function levelResult(s, scores) {
  const pct = scores.reduce((a, b) => a + b, 0) / scores.length, stars = pct >= .85 ? 3 : pct >= .6 ? 2 : pct >= .3 ? 1 : 0;
  const prev = st.stories[s.id]; let pieces = 0, xp = 0, coins = stars * 5;
  if (stars) { if (!prev) { pieces = 3 + stars; xp = 20 + stars * 10; coins = 30 + stars * 10; } else { pieces = 1 + Math.max(0, stars - prev.stars); xp = 5 + Math.max(0, stars - prev.stars) * 10; } st.stories[s.id] = { stars: Math.max(stars, prev ? prev.stars : 0) }; st.pieces += pieces; }
- st.coins += coins; st.played++; save();
+ st.coins += coins; st.played++; save(); if (stars) mission('fase', 1);
  rewardScreen({ stars, title: stars === 3 ? 'Perfeito!' : stars ? 'Fase completa!' : 'Quase lá!', msg: stars ? `Você acertou ${Math.round(pct * 100)}% dos desafios de "${s.title}".` : 'Veja a história de novo e tente outra vez. Você consegue!', pieces, xp, coins, again: stars ? ['🧩 Montar o quebra-cabeça', puzzleScreen] : ['📖 Ver a história', () => storySlides(s)], back: mapScreen, backLabel: '🗺️ Voltar ao mapa' });
  if (xp) addXP(xp);
 }
@@ -387,7 +470,7 @@ function playLadder(kind, n) {
  const isV = kind === 'vers', c = AGE[st.age], obj = isV ? st.vers : st.mem, max = isV ? VERSE100.length : MEM_LV;
  const fin = sc => {
   const stars = sc >= .85 ? 3 : sc >= .6 ? 2 : sc >= .3 ? 1 : 0, prev = obj[n] || 0, coins = stars ? 4 + stars * 4 + (prev ? 0 : 6) : 0, pieces = stars >= 2 && !prev ? 1 : 0, xp = 4 + stars * 3;
-  if (stars) obj[n] = Math.max(prev, stars); st.coins += coins; st.pieces += pieces; st.played++; save();
+  if (stars) { obj[n] = Math.max(prev, stars); mission(isV ? 'vers' : 'memLv', 1); } st.coins += coins; st.pieces += pieces; st.played++; save();
   rewardScreen({ stars, title: stars ? `Nível ${n} completo!` : 'Quase lá!', msg: isV ? `“${esc(VERSES[VERSE100[n - 1]])}”<br><b>${refLabel(VERSE100[n - 1])}</b>` : `Memória · nível ${n}`, pieces, xp, coins,
    again: stars && n < max ? [`▶ Nível ${n + 1} · ❤️ 1`, () => playLadder(kind, n + 1)] : ['🔁 Tentar de novo · ❤️ 1', () => playLadder(kind, n)], back: () => ladder(kind), backLabel: '🗂️ Ver os níveis' });
   addXP(xp);
@@ -400,7 +483,7 @@ function playFree(type, u) {
  if (!useHeart()) return;
  const pool = STORIES.slice(0, Math.min(STORIES.length, u + 1)).filter(s => type !== 'jigsaw' || true), s = pick(pool), c = AGE[st.age];
  G[type](s, c, sc => {
-  const stars = sc >= .85 ? 3 : sc >= .6 ? 2 : sc >= .3 ? 1 : 0, pieces = stars, xp = 5 + stars * 3, coins = 2 + stars * 5; st.pieces += pieces; st.coins += coins; st.best[type] = Math.max(st.best[type] || 0, Math.round(sc * 100)); st.played++; save();
+  const stars = sc >= .85 ? 3 : sc >= .6 ? 2 : sc >= .3 ? 1 : 0, pieces = stars, xp = 5 + stars * 3, coins = 2 + stars * 5; st.pieces += pieces; st.coins += coins; st.best[type] = Math.max(st.best[type] || 0, Math.round(sc * 100)); st.played++; save(); mission('games', 1);
   rewardScreen({ stars, title: stars ? 'Muito bem!' : 'Boa tentativa!', msg: `${GAMES[type].name}${type === 'books' ? '' : ' · ' + s.title}: ${Math.round(sc * 100)}%`, pieces, xp, coins, again: ['🔁 Jogar de novo · ❤️ 1', () => playFree(type, u)], back: gamesScreen, backLabel: '🎮 Outros jogos' });
   addXP(xp);
  }, gamesScreen);
@@ -418,7 +501,7 @@ function puzzleScreen() {
  <div class="jt" id="jt"></div><h3 class="title sm">🏅 Meu álbum</h3>${album()}`, 'puzzle');
  const width = Math.min($('.scr').clientWidth - 28, 480);
  jigsaw({ uri: SC.uri(key), C: BIG.C, R: BIG.R, seed: 777 + st.big.i, width, board: $('#jb'), tray: $('#jt'), placed, avail, onPlace: k => {
-  st.big.placed.push(k); st.pieces--; save(); renderTop();
+  st.big.placed.push(k); st.pieces--; save(); renderTop(); mission('piece', 1);
   if (st.big.placed.length >= N) { st.bigDone.push(key); st.big = { i: st.big.i + 1, placed: [], n: BIG.C * BIG.R }; st.coins += 50; save(); beep('win'); confetti(); addXP(50); setTimeout(() => { puzzleScreen(); modal(`<img class="scene" src="${SC.uri(key)}"><h2>Quebra-cabeça completo!</h2><p>"${s.title}" entrou no seu álbum. 🪙 +50 moedas!</p><div class="verse">“${esc(VERSES[s.verse])}”<cite>${refLabel(s.verse)}</cite></div><button class="btn" data-close>Amém! 🙌</button>`); }, 900); }
   else { const p = $('.prog'); if (p) { p.querySelector('i').style.width = (st.big.placed.length / N * 100) + '%'; p.querySelector('span').textContent = `${st.big.placed.length}/${N} peças`; } if (!$('#jt').children.length) setTimeout(puzzleScreen, 500); }
  } });
@@ -430,7 +513,7 @@ function verseScreen() {
  const r = DAILY[dayNum(today()) % DAILY.length], got = st.verseDay === today();
  shell(`<h2 class="title">✨ Versículo do dia</h2><div class="card"><div class="verse big">“${esc(VERSES[r])}”<cite>${refLabel(r)} · Bíblia Livre</cite></div><button class="btn ghost" id="sv">🔊 Ouvir</button>${got ? `<p class="note center">✅ Você já ganhou o prêmio de hoje. Volte amanhã para um novo versículo!</p>` : `<button class="btn green" id="gv">Li e vou guardar no coração! ❤️+1 🧩+1 🪙+10</button>`}</div>`, 'verse');
  $('#sv').onclick = () => speak(VERSES[r] + '. ' + refLabel(r));
- const g = $('#gv'); if (g) g.onclick = () => { st.verseDay = today(); regen(); st.hearts = Math.min(MAXH + 2, st.hearts + 1); st.pieces++; st.coins += 10; save(); beep('win'); confetti(); addXP(5); verseScreen(); toast('❤️ +1 · 🧩 +1 · 🪙 +10'); };
+ const g = $('#gv'); if (g) g.onclick = () => { st.verseDay = today(); mission('verse', 1); regen(); st.hearts = Math.min(MAXH + 2, st.hearts + 1); st.pieces++; st.coins += 10; save(); beep('win'); confetti(); addXP(5); verseScreen(); toast('❤️ +1 · 🧩 +1 · 🪙 +10'); };
 }
 
 // ---------- perfil ----------
@@ -463,31 +546,58 @@ function shopScreen() {
 }
 
 // ---------- área dos responsáveis ----------
+let ptab = 'rel';
 function parents() {
- const mins = Math.floor((st.time.d === today() ? st.time.s : 0) / 60);
- shell(`<h2 class="title">⚙️ Área dos responsáveis</h2>
- <div class="card"><h3>Progresso de ${esc(st.name)}</h3><div class="list">
-  <div class="lrow"><span>Fases concluídas</span><span>${Object.keys(st.stories).length}/${STORIES.length}</span></div>
-  <div class="lrow"><span>Estrelas</span><span>${totalStars()}/${STORIES.length * 3}</span></div>
-  <div class="lrow"><span>Respostas certas</span><span>${st.correct}</span></div>
-  <div class="lrow"><span>Moedas</span><span>${st.coins}</span></div>
-  <div class="lrow"><span>Partidas jogadas</span><span>${st.played}</span></div>
-  <div class="lrow"><span>Quebra-cabeças completos</span><span>${st.bigDone.length}/${PUZZLES.length}</span></div>
-  <div class="lrow"><span>Dias seguidos</span><span>${st.streak}</span></div>
-  <div class="lrow"><span>Tempo de uso hoje</span><span>${mins} min</span></div></div></div>
- <div class="card"><h3>⏳ Tempo de tela por dia</h3><div class="opts" id="lim">${[15, 30, 45, 60, 0].map(m => `<button data-m="${m}" class="${st.limit === m ? 'on' : ''}">${m ? m + ' min' : 'Sem limite'}</button>`).join('')}</div><p class="note">Sugerimos de 20 a 30 minutos por dia. Quando o tempo acaba, o app convida a criança a descansar.</p></div>
- <div class="card"><h3>🎂 Faixa de idade</h3><div class="opts" id="age">${Object.keys(AGE).map(k => `<button data-g="${k}" class="${st.age === k ? 'on' : ''}">${k} anos</button>`).join('')}</div><p class="note">Muda o tempo, a velocidade e o tamanho dos jogos. Em 4–6 anos, as histórias e perguntas são lidas em voz alta.</p></div>
- <div class="card"><h3>🔊 Som</h3><div class="opts"><button id="snd" class="${st.sound ? 'on' : ''}">Efeitos: ${st.sound ? 'ligados' : 'desligados'}</button><button id="vc" class="${st.voice ? 'on' : ''}">Leitura automática: ${st.voice ? 'ligada' : 'desligada'}</button></div></div>
+ const c = st.ctl, mins = Math.floor((st.time.d === today() ? st.time.s : 0) / 60), lim = todayLimit();
+ const days = Array.from({ length: 7 }, (_, k) => { const dt = new Date(Date.now() - (6 - k) * 864e5), key = today(dt); return { lbl: dt.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''), s: c.hist[key] || 0 }; });
+ const maxS = Math.max(60, ...days.map(x => x.s)), avg = Math.round(days.reduce((p, x) => p + x.s, 0) / 7 / 60);
+ const done = STORIES.filter(s => st.stories[s.id]);
+ const tabs = `<div class="ptabs">${[['rel', '📊 Relatório'], ['ctl', '🔒 Controles'], ['inf', 'ℹ️ Informações']].map(([k, l]) => `<button data-t="${k}" class="${ptab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+ const opt = (id, vals, cur, fmt) => `<div class="opts" id="${id}">${vals.map(v => `<button data-v="${v}" class="${cur === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>`;
+ const hourSel = (id, from, to, cur) => `<select class="sel" id="${id}">${Array.from({ length: to - from + 1 }, (_, k) => from + k).map(h => `<option value="${h}" ${h === cur ? 'selected' : ''}>${h}h</option>`).join('')}</select>`;
+ let body = '';
+ if (ptab === 'rel') body = `
+ <div class="card"><h3>⏳ Hoje</h3><div class="big3">${mins} min<small>${lim ? `de ${lim} min combinados` : 'sem limite definido'}</small></div><div class="mbar big"><i style="width:${lim ? Math.min(100, mins / lim * 100) : 0}%"></i></div></div>
+ <div class="card"><h3>📅 Últimos 7 dias</h3><div class="bars">${days.map(x => `<div class="bar"><span>${x.lbl}</span><div><i style="width:${x.s / maxS * 100}%"></i></div><b>${Math.round(x.s / 60)} min</b></div>`).join('')}</div><p class="note">Média: ${avg} min por dia.</p></div>
+ <div class="card"><h3>📈 Aprendizado de ${esc(st.name)}</h3><div class="statg">
+  <div><b>${done.length}/${STORIES.length}</b>fases (histórias)</div><div><b>${totalStars()}</b>estrelas</div>
+  <div><b>${Object.keys(st.vers).length}/${VERSE100.length}</b>versículos montados</div><div><b>${Object.keys(st.mem).length}/49</b>níveis da memória</div>
+  <div><b>${st.correct}</b>respostas certas</div><div><b>${st.bigDone.length}</b>quebra-cabeças</div>
+  <div><b>${st.played}</b>partidas</div><div><b>${st.streak}</b>dias seguidos</div></div></div>
+ <div class="card"><h3>💬 Para conversar em família</h3>${done.length ? done.slice(-5).reverse().map(s => `<div class="lrn"><b>${s.emoji} ${s.title}</b><small>${s.ref}</small><p>💡 ${esc(s.lesson)}</p><p>❓ ${esc(s.family)}</p></div>`).join('') : '<p class="note">Assim que a criança completar fases, as lições e perguntas para conversar aparecem aqui.</p>'}</div>
+ <div class="card"><h3>⚠️ Avisos de segurança</h3>${c.tamper.length ? `<p class="note">O app registra quando percebe algo estranho, como a data do celular sendo mudada para ganhar mais tempo ou prêmios.</p>${c.tamper.slice(0, 8).map(t => `<div class="lrow warn"><span>${esc(t.tipo)}</span><small>${esc(t.when)}</small></div>`).join('')}<button class="btn ghost" id="clrw">Limpar avisos</button>` : '<p class="note">✅ Nenhum aviso. Ninguém tentou mudar o relógio ou adivinhar o PIN.</p>'}</div>`;
+ else if (ptab === 'ctl') body = `
+ <div class="card"><h3>⏳ Tempo por dia — segunda a sexta</h3>${opt('lwd', [15, 30, 45, 60, 90, 120, 0], c.limitWd, v => v ? v + ' min' : 'Sem limite')}</div>
+ <div class="card"><h3>🎉 Tempo por dia — sábado e domingo</h3>${opt('lwe', [15, 30, 45, 60, 90, 120, 0], c.limitWe, v => v ? v + ' min' : 'Sem limite')}<p class="note">Quando o tempo acaba, o app fecha o jogo e só abre de novo com o PIN.</p></div>
+ <div class="card"><h3>⏰ Horário permitido</h3><div class="opts"><button id="hrs" class="${c.hours ? 'on' : ''}">${c.hours ? 'Ligado' : 'Desligado'}</button></div>${c.hours ? `<div class="row hsel">Das ${hourSel('hf', 5, 12, c.from)} às ${hourSel('ht', 15, 23, c.to)}</div>` : ''}<p class="note">Fora desse horário (por exemplo, na hora de dormir ou da escola), o app fica bloqueado.</p></div>
+ <div class="card"><h3>👀 Pausa para descansar os olhos</h3>${opt('pse', [0, 15, 20, 30], c.pauseEvery, v => v ? 'A cada ' + v + ' min' : 'Desligada')}<p class="note">A cada período, o app pede uma pausa de ${c.pauseLen} minutos.</p></div>
+ <div class="card"><h3>🎂 Faixa de idade</h3>${opt('age', Object.keys(AGE), st.age, v => v + ' anos')}<p class="note">Muda o tempo e o tamanho dos jogos. Além disso, as fases ficam mais difíceis conforme a criança avança no mapa.</p></div>
+ <div class="card"><h3>🔊 Som e voz</h3><div class="opts"><button id="snd" class="${st.sound ? 'on' : ''}">Efeitos: ${st.sound ? 'ligados' : 'desligados'}</button><button id="vc" class="${st.voice ? 'on' : ''}">Leitura automática: ${st.voice ? 'ligada' : 'desligada'}</button></div></div>
+ <div class="card"><h3>🔑 PIN dos responsáveis</h3><button class="btn ghost" id="chpin">Trocar o PIN</button><p class="note">Código de recuperação: <b>${c.rec || '—'}</b></p></div>
  <div class="card"><h3>💾 Cópia de segurança</h3><p class="note">Nada é enviado para a internet. Para trocar de celular, copie o código e cole no novo aparelho.</p><button class="btn ghost" id="exp">Gerar código de backup</button><textarea id="bk" placeholder="Cole aqui um código de backup para restaurar"></textarea><button class="btn ghost" id="imp">Restaurar a partir do código</button></div>
- <div class="card"><h3>🔒 Privacidade</h3><p class="note">Este app não coleta, não envia e não vende nenhum dado. Não tem anúncios, chat nem compras. O progresso fica salvo só neste aparelho. Para controle extra, use também o controle parental do celular (Family Link no Android ou Tempo de Uso no iPhone).</p><p class="note">Versículos: Bíblia Livre (BLIVRE), © Diego Santos, Mario Sérgio e Marco Teles, licença Creative Commons Atribuição 4.0. Histórias, jogos e ilustrações: conteúdo original.</p><button class="btn ghost red" id="rst">Apagar todo o progresso</button></div>
- <button class="btn" id="back">◀ Voltar ao jogo</button>`, '');
- $$('#lim [data-m]').forEach(b => b.onclick = () => { st.limit = +b.dataset.m; restShown = false; save(); parents(); });
- $$('#age [data-g]').forEach(b => b.onclick = () => { st.age = b.dataset.g; save(); parents(); });
- $('#snd').onclick = () => { st.sound = !st.sound; save(); parents(); }; $('#vc').onclick = () => { st.voice = !st.voice; save(); parents(); };
- $('#back').onclick = mapScreen;
- $('#exp').onclick = () => { const code = btoa(unescape(encodeURIComponent(JSON.stringify(st)))); $('#bk').value = code; $('#bk').select(); try { navigator.clipboard.writeText(code).then(() => toast('Código copiado!'), () => toast('Copie o código da caixa.')); } catch (e) { toast('Copie o código da caixa.'); } };
- $('#imp').onclick = () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#bk').value.trim())))); if (!o || o.v !== 2) throw 0; st = Object.assign(fresh(), o); save(); toast('Progresso restaurado!'); mapScreen(); } catch (e) { toast('Código inválido.'); } };
- $('#rst').onclick = () => { modal(`<div class="big">⚠️</div><h2>Apagar tudo?</h2><p>Todo o progresso deste aparelho será apagado. Isso não pode ser desfeito.</p><button class="btn red2" id="yes">Sim, apagar</button><button class="btn ghost" data-close>Cancelar</button>`); $('#yes').onclick = () => { st = fresh(); save(); closeModal(); onboarding(); }; };
+ <div class="card"><button class="btn ghost red" id="rst">Apagar todo o progresso</button></div>`;
+ else body = `
+ <div class="card"><h3>👩‍⚕️ Quanto tempo de tela?</h3><p class="note">A Sociedade Brasileira de Pediatria (documento #MenosTelas #MaisSaúde, atualização de 2024) recomenda:</p><div class="list"><div class="lrow"><span>Menores de 2 anos</span><b>Sem telas</b></div><div class="lrow"><span>2 a 5 anos</span><b>Até 1 hora por dia, com supervisão</b></div><div class="lrow"><span>6 a 10 anos</span><b>1 a 2 horas por dia, no máximo, com supervisão</b></div></div><p class="note">Esse tempo inclui TV, celular, tablet e videogame somados. Quanto menos, melhor.</p></div>
+ <div class="card"><h3>🛡️ Como o app evita burlas</h3><ul class="ul"><li>As configurações e o desbloqueio só funcionam com o <b>PIN</b> dos responsáveis. Errar 5 vezes bloqueia por 1 minuto.</li><li>Quando o tempo acaba, o jogo <b>fecha</b> e não dá para continuar sem o PIN.</li><li>Se alguém <b>mudar a data ou a hora</b> do celular, o app percebe, não dá prêmios extras, não zera o tempo e mostra um aviso no Relatório.</li><li>Sair do jogo no meio de uma pergunta faz perder a pergunta, para não pesquisar a resposta.</li></ul></div>
+ <div class="card"><h3>📱 Proteção extra do celular</h3><p class="note">Desinstalar o app ou apagar os dados dele zera tudo, e nenhum app consegue impedir isso sozinho. Para impedir, use o controle parental do próprio celular:</p><ul class="ul"><li><b>Android:</b> app <b>Google Family Link</b>. Com ele você aprova instalações, limita o tempo total do celular e impede a criança de desinstalar apps.</li><li><b>iPhone:</b> Ajustes → <b>Tempo de Uso</b>. Lá dá para definir limites, horários de descanso e bloquear a exclusão de apps.</li></ul></div>
+ <div class="card"><h3>💡 Dicas para os pais</h3><ul class="ul"><li>Jogue junto de vez em quando e pergunte o que a criança aprendeu.</li><li>Use as perguntas da aba <b>Relatório</b> na hora da refeição ou antes de dormir.</li><li>Leia a história completa na Bíblia junto com a criança.</li><li>Elogie o esforço, não só as estrelas.</li></ul></div>
+ <div class="card"><h3>🔒 Privacidade</h3><p class="note">Este app não coleta, não envia e não vende nenhum dado. Não tem anúncios, chat nem compras com dinheiro de verdade. Tudo fica salvo só neste aparelho.</p></div>
+ <div class="card"><h3>📖 Sobre o conteúdo</h3><p class="note">${STORIES.length} histórias contadas para crianças, fiéis ao texto bíblico, sem doutrinas de uma igreja específica. Versículos da Bíblia Livre (BLIVRE), © Diego Santos, Mario Sérgio e Marco Teles, licença Creative Commons Atribuição 4.0. Histórias, jogos, personagens e ilustrações: conteúdo original.</p></div>`;
+ shell(`<h2 class="title">⚙️ Área dos responsáveis</h2>${tabs}${body}<button class="btn" id="back">◀ Voltar ao jogo</button>`, '');
+ $$('.ptabs button').forEach(b => b.onclick = () => { ptab = b.dataset.t; parents(); });
+ $('#back').onclick = () => { ptab = 'rel'; mapScreen(); };
+ const on = (sel, f) => $$(sel + ' [data-v]').forEach(b => b.onclick = () => { f(b.dataset.v); save(); parents(); });
+ if (ptab === 'rel') { const cw = $('#clrw'); if (cw) cw.onclick = () => { c.tamper = []; save(); parents(); }; }
+ if (ptab === 'ctl') {
+  on('#lwd', v => c.limitWd = +v); on('#lwe', v => c.limitWe = +v); on('#pse', v => { c.pauseEvery = +v; sess = 0; }); on('#age', v => st.age = v);
+  $('#hrs').onclick = () => { c.hours = !c.hours; save(); parents(); };
+  const hf = $('#hf'), ht = $('#ht'); if (hf) { hf.onchange = () => { c.from = +hf.value; save(); }; ht.onchange = () => { c.to = +ht.value; save(); }; }
+  $('#snd').onclick = () => { st.sound = !st.sound; save(); parents(); }; $('#vc').onclick = () => { st.voice = !st.voice; save(); parents(); };
+  $('#chpin').onclick = () => setupPin(parents, true);
+  $('#exp').onclick = () => { const code = btoa(unescape(encodeURIComponent(JSON.stringify(st)))); $('#bk').value = code; $('#bk').select(); try { navigator.clipboard.writeText(code).then(() => toast('Código copiado!'), () => toast('Copie o código da caixa.')); } catch (e) { toast('Copie o código da caixa.'); } };
+  $('#imp').onclick = () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#bk').value.trim())))); if (!o || o.v !== 2) throw 0; st = Object.assign(fresh(), o); ensure(); save(); toast('Progresso restaurado!'); mapScreen(); } catch (e) { toast('Código inválido.'); } };
+  $('#rst').onclick = () => { modal(`<div class="big">⚠️</div><h2>Apagar tudo?</h2><p>Todo o progresso deste aparelho será apagado. Isso não pode ser desfeito.</p><button class="btn red2" id="yes">Sim, apagar</button><button class="btn ghost" data-close>Cancelar</button>`); $('#yes').onclick = () => { const keep = st.ctl; st = fresh(); st.ctl = keep; ensure(); save(); closeModal(); onboarding(); }; };
+ }
 }
 
 if ('speechSynthesis' in window) speechSynthesis.getVoices();
