@@ -1,0 +1,40 @@
+name: Publicar o jogo na internet (atualiza sozinho)
+
+# O jogo fica publicado como site (PWA). Celulares e o app Android
+# carregam sempre a versão mais nova quando há internet, e funcionam offline.
+# Precisa do repositório público e de Settings > Pages > Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar o jogo
+        run: |
+          python3 src/build.py
+          sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" www/index.html www/sw.js
+          cp docs/privacidade.html www/privacidade.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: www
+      - id: deploy
+        uses: actions/deploy-pages@v4
