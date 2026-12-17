@@ -263,3 +263,22 @@ textarea{width:100%;min-height:80px;border-radius:14px;border:2px solid #d3d9f7;
 .rchar.jump{animation:jump .6s .3s 3}
 @keyframes jump{50%{transform:translateY(-24px)}}
 .chip.c{background:rgba(0,0,0,.22)}
+/* v5: data, cesta, níveis */
+.top{flex-wrap:wrap}
+.date{width:100%;text-align:center;color:#fff;font-size:13px;font-weight:600;opacity:.92;margin-top:4px}
+.arena{background:linear-gradient(rgba(255,255,255,.5),rgba(255,255,255,.3)),var(--bg) center/cover}
+.arena .basket{bottom:70px}
+.pad{position:absolute;left:8px;right:8px;bottom:6px;height:56px;border:3px dashed rgba(255,255,255,.95);border-radius:16px;background:rgba(0,0,0,.18);color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;text-shadow:0 1px 0 rgba(0,0,0,.3);pointer-events:none}
+.lvl{position:absolute;top:8px;left:8px;background:#fff;border-radius:12px;padding:3px 10px;font-weight:700;font-size:14px;box-shadow:0 3px 0 rgba(0,0,0,.15);z-index:2}
+.combo{position:absolute;top:44px;left:50%;transform:translateX(-50%) scale(.6);opacity:0;background:#fff;border-radius:16px;padding:6px 14px;font-weight:700;font-size:18px;white-space:nowrap;transition:.2s;z-index:3;box-shadow:0 4px 0 rgba(0,0,0,.18)}
+.combo.show{opacity:1;transform:translateX(-50%) scale(1)}.combo.gold{background:#fff3bf}.combo.lv{background:#d0ebff}
+.fall.gold{filter:drop-shadow(0 0 8px #ffd43b)}
+.mem.many .bk b{font-size:28px}.mem.many .bk small{font-size:10px}.mem.many .fr{font-size:22px}
+.lvtag{text-align:center;color:#fff;font-weight:700;margin:-4px 0 10px;text-shadow:0 2px 0 rgba(0,0,0,.2)}
+.big2{display:flex;flex-direction:column;gap:12px;margin-bottom:6px}
+.gcard.wide{flex-direction:row;align-items:center;gap:12px}.gcard.wide .gi{margin:0;flex:none}.gcard.wide span:not(.gi){display:flex;flex-direction:column}
+.lad{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
+.lad.v{grid-template-columns:repeat(5,minmax(0,1fr))}
+.lb{background:#fff;border-radius:14px;min-height:52px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 4px 0 rgba(0,0,0,.15);line-height:1.1}
+.lb b{font-size:17px}.lb small{font-size:9.5px;color:var(--muted);font-weight:600}.lb i{font-style:normal;color:var(--gold);font-size:11px;text-shadow:0 1px 0 rgba(0,0,0,.2);min-height:11px}
+.lb.ok{background:#fff8dc}.lb.now{background:linear-gradient(#ffe066,#ffc93c);animation:glow 1.6s infinite}.lb.lock{background:rgba(255,255,255,.45);box-shadow:none}.lb.lock b{font-size:13px}

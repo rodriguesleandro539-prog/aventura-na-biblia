@@ -4,8 +4,8 @@ const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const app = $('#app');
 const KEY = 'aventura-biblia-v1';
-const MAXH = 5, REGEN_MIN = 30;
-const BIG = { C: 6, R: 4 }; // quebra-cabeça grande: 24 peças
+const MAXH = 7, REGEN_MIN = 30; // 7 corações de energia
+const BIG = { C: 7, R: 4 }; // quebra-cabeça grande: 28 peças
 const AGE = {
  '4-6': { t: 30, nq: 3, ord: 70, vchunks: 4, vt: 70, bk: 60, nbk: 4, pairs: 4, catchMs: 1000, speed: 110, ws: 6, wn: 3, dirs: 2, jig: [3, 3], jt: 150, tf: 9, mt: 60 },
  '7-9': { t: 20, nq: 5, ord: 50, vchunks: 5, vt: 55, bk: 45, nbk: 5, pairs: 6, catchMs: 750, speed: 160, ws: 8, wn: 4, dirs: 3, jig: [4, 3], jt: 120, tf: 7, mt: 45 },
@@ -18,8 +18,10 @@ function load() { try { const r = localStorage.getItem(KEY); if (r) return JSON.
 function save() { mem = st; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
 const today = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const dayNum = s => Math.floor(new Date(s + 'T12:00:00').getTime() / 864e5);
-function fresh() { return { v: 2, name: '', avatar: '🦁', age: '7-9', hearts: MAXH, heartTs: Date.now(), pieces: 3, big: { i: 0, placed: [] }, bigDone: [], stories: {}, best: {}, xp: 0, streak: 0, lastDay: '', verseDay: '', time: { d: '', s: 0, extra: 0 }, limit: 30, sound: true, voice: true, correct: 0, played: 0, coins: 50, owned: ['ovelha', 'leao'], char: 'ovelha', eq: {} }; }
+function fresh() { return { v: 2, name: '', avatar: '🦁', age: '7-9', hearts: MAXH, heartTs: Date.now(), pieces: 3, big: { i: 0, placed: [], n: 28 }, bigDone: [], stories: {}, best: {}, xp: 0, streak: 0, lastDay: '', verseDay: '', time: { d: '', s: 0, extra: 0 }, limit: 30, sound: true, voice: true, correct: 0, played: 0, coins: 50, owned: ['ovelha', 'leao'], char: 'ovelha', eq: {} }; }
 let st = load() || fresh();
+if (st.big && st.big.n !== BIG.C * BIG.R) { st.big = { i: st.big.i || 0, placed: [], n: BIG.C * BIG.R }; }
+st.mem = st.mem || {}; st.vers = st.vers || {};
 if (st.v === 2 && st.coins === undefined) { Object.assign(st, { coins: 50, owned: ['ovelha', 'leao'], char: 'ovelha', eq: {} }); save(); }
 if (st.v !== 2) { st = Object.assign(fresh(), { name: st.name, avatar: st.avatar, age: st.age, xp: st.xp || 0, streak: st.streak || 0, lastDay: st.lastDay || '', stories: st.stories || {}, pieces: st.pieces || 3, limit: st.limit ?? 30, sound: st.sound ?? true }); save(); }
 
@@ -73,9 +75,10 @@ function parentGate(ok) {
  $$('[data-k]').forEach(btn => btn.onclick = () => { const k = btn.dataset.k; if (k === '⌫') v = v.slice(0, -1); else if (k === 'OK') { if (+v === a * b) { closeModal(); ok(); } else { v = ''; $('#gv').classList.add('shake'); setTimeout(() => $('#gv') && $('#gv').classList.remove('shake'), 400); } } else if (v.length < 3) v += k; $('#gv').value = v; });
 }
 
+const hoje = () => { const s = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1); };
 // ---------- estrutura de telas ----------
 let tab = 'map';
-function renderTop() { const t = $('#top'); if (!t) return; regen(); t.innerHTML = `<button class="me" id="me"><span class="av">${head(40)}</span><span class="lv">${level()}</span></button><div class="chip h">❤️ ${st.hearts}${st.hearts < MAXH ? `<small>${nextHeartIn()}</small>` : ''}</div><div class="chip p">🧩 ${st.pieces}</div><div class="chip c">🪙 ${st.coins}</div><button class="gear" id="gear">⚙️</button>`; $('#gear').onclick = () => parentGate(parents); $('#me').onclick = profile; }
+function renderTop() { const t = $('#top'); if (!t) return; regen(); t.innerHTML = `<button class="me" id="me"><span class="av">${head(40)}</span><span class="lv">${level()}</span></button><div class="chip h">❤️ ${st.hearts}${st.hearts < MAXH ? `<small>${nextHeartIn()}</small>` : ''}</div><div class="chip p">🧩 ${st.pieces}</div><div class="chip c">🪙 ${st.coins}</div><button class="gear" id="gear">⚙️</button><div class="date">📅 ${hoje()}</div>`; $('#gear').onclick = () => parentGate(parents); $('#me').onclick = profile; }
 function shell(html, cur) {
  stopGame(); stopSpeak(); tab = cur;
  app.innerHTML = `<div class="top" id="top"></div><main class="scr">${html}</main><nav class="nav">${[['map', '🗺️', 'Mapa'], ['games', '🎮', 'Jogos'], ['puzzle', '🧩', 'Quebra-cabeça'], ['shop', '🛍️', 'Loja'], ['verse', '✨', 'Versículo']].map(([k, i, l]) => `<button data-tab="${k}" class="${k === cur ? 'on' : ''}"><span>${i}</span>${l}${k === 'verse' && st.verseDay !== today() ? '<b class="dot"></b>' : ''}${k === 'puzzle' && st.pieces ? '<b class="dot"></b>' : ''}</button>`).join('')}</nav>`;
@@ -123,9 +126,9 @@ function mapScreen() {
  shell(`<div class="map" style="height:${H}px"><div class="heaven"><span style="left:6%;top:40px">☁️</span><span style="left:76%;top:20px">☁️</span><span style="left:14%;top:210px">✨</span><span style="left:80%;top:200px">✨</span><span style="left:60%;top:260px">☁️</span><span style="left:20%;top:280px">☁️</span></div>
  <svg class="path" viewBox="0 0 100 ${H}" preserveAspectRatio="none"><path d="${d}" class="p1"/><path d="${d}" class="p2"/></svg>${dec}
  <div class="nd goal ${done ? 'cur' : ''}" style="left:50%;top:${goal[1]}px">${done ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball gate" id="goal"><span>${done ? '🏰' : '✨'}</span></button><div class="nm">O Céu — a chegada!</div></div>
- ${STORIES.map((s, i) => { const rr = st.stories[s.id], lock = i > u, cur = i === u; return `<div class="nd ${lock ? 'lock' : ''} ${cur ? 'cur' : ''} ${rr ? 'done' : ''}" style="left:${pts[i][0]}%;top:${pts[i][1]}px">${cur ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball" data-i="${i}"><span>${lock ? '🔒' : s.emoji}</span></button><div class="nm">${i + 1}. ${s.title}</div><div class="stars">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : ''}</div></div>`; }).join('')}
+ ${STORIES.map((s, i) => { const rr = st.stories[s.id], lock = i > u && !rr, cur = i === u; return `<div class="nd ${lock ? 'lock' : ''} ${cur ? 'cur' : ''} ${rr ? 'done' : ''}" style="left:${pts[i][0]}%;top:${pts[i][1]}px">${cur ? `<div class="pin bounce">${head(50)}</div>` : ''}<button class="ball" data-i="${i}"><span>${lock ? '🔒' : s.emoji}</span></button><div class="nm">${i + 1}. ${s.title}</div><div class="stars">${rr ? '★'.repeat(rr.stars) + '☆'.repeat(3 - rr.stars) : ''}</div></div>`; }).join('')}
  <div class="soon" style="top:${pts[n - 1][1] - 95}px">🚧 Mais fases chegando!</div><div class="start" style="top:${H - 36}px">🏁 Início da jornada</div></div>`, 'map');
- $$('.ball[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (i > u) { toast('🔒 Termine a fase anterior para liberar!'); beep('no'); return; } beep('tap'); levelSheet(STORIES[i]); });
+ $$('.ball[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (i > u && !st.stories[STORIES[i].id]) { toast('🔒 Termine a fase anterior para liberar!'); beep('no'); return; } beep('tap'); levelSheet(STORIES[i]); });
  $('#goal').onclick = () => { beep('tap');
   if (!done) { modal(`<div class="big">☁️✨</div><h2>O Céu</h2><p>Esse é o fim da jornada! Complete todas as fases para chegar lá.</p><p><b>Faltam ${n - u} fase${n - u > 1 ? 's' : ''}.</b></p><div class="verse">“${esc(VERSES['JHN 14:2'])}”<cite>${refLabel('JHN 14:2')} · Bíblia Livre</cite></div><button class="btn" data-close>Vamos continuar!</button>`); return; }
   const first = !st.heaven; if (first) { st.heaven = 1; st.coins += 200; save(); renderTop(); }
@@ -200,10 +203,10 @@ G.tf = (s, c, done, quit) => {
  };
  next();
 };
-G.memory = (s, c, done, quit) => {
- const pr = shuffle(s.pairs).slice(0, c.pairs), cards = shuffle(pr.concat(pr).map((p, k) => ({ e: p[0], n: p[1] })));
+G.memory = (s, c, done, quit, opt) => {
+ const pr = opt && opt.pairs ? opt.pairs : shuffle(s.pairs).slice(0, c.pairs), cols = pr.length > 8 ? 5 : 4, cards = shuffle(pr.concat(pr).map((p, k) => ({ e: p[0], n: p[1] })));
  let open = [], found = 0, moves = 0, lock = false;
- gameShell('memory', '0 pares', `<p class="hint">Vire duas cartas e encontre os pares!</p><div class="mem c${cards.length}">${cards.map((x, k) => `<button class="mc" data-k="${k}"><div class="in"><div class="fr">✝</div><div class="bk"><b>${x.e}</b><small>${esc(x.n)}</small></div></div></button>`).join('')}</div>`, quit);
+ gameShell('memory', '0 pares', `<p class="hint">Vire duas cartas e encontre os pares!</p>${opt && opt.label ? `<div class="lvtag">${opt.label}</div>` : ''}<div class="mem ${pr.length > 6 ? 'many' : ''}" style="grid-template-columns:repeat(${cols},1fr)">${cards.map((x, k) => `<button class="mc" data-k="${k}"><div class="in"><div class="fr">✝</div><div class="bk"><b>${x.e}</b><small>${esc(x.n)}</small></div></div></button>`).join('')}</div>`, quit);
  const end = () => { clearInterval(timerId); const eff = Math.min(1, (pr.length * 1.6) / Math.max(1, moves)); setTimeout(() => done(found / pr.length * (.6 + .4 * eff)), 700); };
  $$('.mc').forEach(b => b.onclick = () => {
   if (lock || b.classList.contains('open')) return; b.classList.add('open'); beep('flip'); open.push(b);
@@ -211,24 +214,32 @@ G.memory = (s, c, done, quit) => {
    if (ca.e === cd.e) { found++; open = []; setTimeout(() => { a.classList.add('got'); d.classList.add('got'); beep('ok'); }, 250); score(`${found} pares`); if (found === pr.length) { beep('win'); end(); } }
    else { lock = true; setTimeout(() => { a.classList.remove('open'); d.classList.remove('open'); open = []; lock = false; }, 850); } }
  });
- startTimer(90, end);
+ startTimer(opt && opt.time || 90, end);
 };
 G.catch = (s, c, done, quit) => {
- const k = s.catch; gameShell('catch', '0', `<p class="hint">${esc(k.title)}<br><small>Arraste o dedo para mover ${k.who}</small></p><div class="arena" id="ar"><div class="basket" id="bs">${k.who}</div></div>`, quit);
- const ar = $('#ar'), bs = $('#bs'); let W = ar.clientWidth, Hh = ar.clientHeight, bx = W / 2, items = [], got = 0, bad = 0, spawned = 0, last = performance.now(), acc = 0, over = false;
+ const k = s.catch, DUR = 49;
+ gameShell('catch', '0 pts', `<p class="hint">${esc(k.title)}</p><div class="arena" id="ar" style="--bg:url('${SC.uri(s.scene)}')"><div class="lvl" id="lv">Nível 1</div><div class="combo" id="cb"></div><div class="basket" id="bs">${k.who}</div><div class="pad">👆 Arraste o dedo aqui embaixo</div></div>`, quit);
+ const ar = $('#ar'), bs = $('#bs'); let W = ar.clientWidth, Hh = ar.clientHeight, bx = W / 2, items = [], pts = 0, combo = 0, lvl = 1, bad = 0, goodSpawn = 0, last = performance.now(), acc = 0, over = false;
+ const top = Hh - 70 - 58; // topo da cesta
  const place = () => { bs.style.transform = `translateX(${bx - 32}px)`; }; place();
  const mv = e => { const r = ar.getBoundingClientRect(); bx = Math.max(30, Math.min(W - 30, (e.touches ? e.touches[0].clientX : e.clientX) - r.left)); place(); };
  ar.addEventListener('pointermove', mv); ar.addEventListener('pointerdown', mv); ar.addEventListener('touchmove', e => { e.preventDefault(); mv(e); }, { passive: false });
+ const say = (t, cls) => { const e = $('#cb'); if (!e) return; e.textContent = t; e.className = 'combo show ' + (cls || ''); clearTimeout(say.t); say.t = setTimeout(() => e.className = 'combo', 1100); };
+ const upd = () => score(`${pts} pts`);
  const loop = now => {
   if (over) return; const dt = Math.min(.05, (now - last) / 1000); last = now; acc += dt * 1000;
-  if (acc > c.catchMs) { acc = 0; const good = Math.random() < .72; const el = document.createElement('div'); el.className = 'fall'; el.textContent = good ? pick(k.good) : pick(k.bad); const x = 24 + Math.random() * (W - 48); el.style.left = (x - 20) + 'px'; ar.appendChild(el); items.push({ el, x, y: -40, v: c.speed * (.8 + Math.random() * .5), good }); if (good) spawned++; }
+  if (acc > c.catchMs / (1 + (lvl - 1) * .12)) { acc = 0; const r = Math.random(), kind = r < .06 ? 'gold' : r < .74 ? 'good' : 'bad'; const el = document.createElement('div'); el.className = 'fall' + (kind === 'gold' ? ' gold' : ''); el.textContent = kind === 'gold' ? '🌟' : kind === 'good' ? pick(k.good) : pick(k.bad); const x = 24 + Math.random() * (W - 48); el.style.left = (x - 20) + 'px'; ar.appendChild(el); items.push({ el, x, y: -40, v: c.speed * (1 + (lvl - 1) * .15) * (.8 + Math.random() * .5), kind }); if (kind !== 'bad') goodSpawn++; }
   items = items.filter(it => { it.y += it.v * dt; it.el.style.transform = `translateY(${it.y}px)`;
-   if (it.y > Hh - 95 && it.y < Hh - 40 && Math.abs(it.x - bx) < 42) { const r = ar.getBoundingClientRect(); if (it.good) { got++; beep('pop'); floatText(r.left + it.x, r.top + it.y, '+1'); } else { bad++; beep('no'); floatText(r.left + it.x, r.top + it.y, '✗', '#ff4d6d'); bs.classList.add('shake'); setTimeout(() => bs.classList.remove('shake'), 350); } it.el.remove(); score(`${got} ✓${bad ? ' · ' + bad + ' ✗' : ''}`); return false; }
-   if (it.y > Hh) { it.el.remove(); return false; } return true; });
+   if (it.y + 36 > top && it.y < top + 40 && Math.abs(it.x - bx) < 44) { const rc = ar.getBoundingClientRect(), fx = rc.left + it.x, fy = rc.top + it.y;
+    if (it.kind === 'bad') { bad++; combo = 0; pts = Math.max(0, pts - 1); beep('no'); floatText(fx, fy, '−1', '#ff4d6d'); bs.classList.add('shake'); setTimeout(() => bs.classList.remove('shake'), 350); }
+    else { const v = it.kind === 'gold' ? 3 : 1; pts += v; combo++; beep(it.kind === 'gold' ? 'piece' : 'pop'); floatText(fx, fy, '+' + v, it.kind === 'gold' ? '#f59f00' : '#2fbf71'); if (it.kind === 'gold') say('🌟 Estrela dourada! +3', 'gold'); if (combo % 7 === 0) { pts += 3; beep('win'); say(`🔥 Combo de ${combo}! +3`); } }
+    const nl = 1 + Math.floor(pts / 10); if (nl > lvl) { lvl = nl; $('#lv').textContent = 'Nível ' + lvl; say(`🚀 Nível ${lvl}! Mais rápido!`, 'lv'); }
+    it.el.remove(); upd(); return false; }
+   if (it.y > Hh) { if (it.kind !== 'bad') combo = 0; it.el.remove(); return false; } return true; });
   rafId = requestAnimationFrame(loop);
  };
  rafId = requestAnimationFrame(loop);
- startTimer(25, () => { over = true; cancelAnimationFrame(rafId); const sc = Math.max(0, Math.min(1, got / Math.max(4, spawned * .75)) - bad * .1); toast(`Você pegou ${got}!`); setTimeout(() => done(sc), 900); });
+ startTimer(DUR, () => { over = true; cancelAnimationFrame(rafId); const sc = Math.max(0, Math.min(1, pts / Math.max(8, goodSpawn * .8))); toast(`🧺 ${pts} pontos! Nível ${lvl}`); setTimeout(() => done(sc), 1000); });
 };
 const noAcc = w => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 G.words = (s, c, done, quit) => {
@@ -349,10 +360,41 @@ function levelResult(s, scores) {
 }
 
 // ---------- jogos livres ----------
+const MEM_LV = 49;
+const ALLPAIRS = (() => { const m = new Map(); STORIES.forEach(s => (s.pairs || []).forEach(p => { if (!m.has(p[0])) m.set(p[0], p); })); return [...m.values()]; })();
+const memLevel = n => ({ pairs: Math.min(3 + Math.floor((n - 1) / 5), 10), time: Math.round(40 + Math.min(3 + Math.floor((n - 1) / 5), 10) * 9 - Math.floor((n - 1) / 7) * 3) });
+const ladderNext = (obj, max) => { let n = 1; while (n <= max && obj[n]) n++; return n; };
 function gamesScreen() {
- const u = Math.max(1, unlockedIdx());
- shell(`<h2 class="title">🎮 Jogos</h2><p class="sub">Jogue com as histórias que você já liberou. Cada partida usa ❤️ 1.</p><div class="gg">${Object.entries(GAMES).map(([k, g]) => `<button class="gcard pop" data-g="${k}" style="--gc:${g.color}"><span class="gi">${g.icon}</span><b>${g.name}</b><small>${g.desc}</small>${st.best[k] ? `<em>⭐ ${st.best[k]}%</em>` : ''}</button>`).join('')}</div>`, 'games');
- $$('.gcard').forEach(b => b.onclick = () => { beep('tap'); playFree(b.dataset.g, u); });
+ const u = Math.max(1, unlockedIdx()), mn = ladderNext(st.mem, MEM_LV), vn = ladderNext(st.vers, VERSE100.length);
+ shell(`<h2 class="title">🎮 Jogos</h2><p class="sub">Cada partida usa ❤️ 1.</p>
+ <div class="big2"><button class="gcard wide" data-l="vers" style="--gc:#d6336c"><span class="gi">📜</span><span><b>100 Versículos</b><small>Monte os versículos mais conhecidos da Bíblia</small></span><em>Nível ${Math.min(vn, VERSE100.length)}/${VERSE100.length}</em></button>
+ <button class="gcard wide" data-l="mem" style="--gc:#e64980"><span class="gi">🃏</span><span><b>Memória com Níveis</b><small>Cada nível tem mais cartas!</small></span><em>Nível ${Math.min(mn, MEM_LV)}/${MEM_LV}</em></button></div>
+ <h3 class="title sm">Jogos rápidos</h3><div class="gg">${Object.entries(GAMES).map(([k, g]) => `<button class="gcard pop" data-g="${k}" style="--gc:${g.color}"><span class="gi">${g.icon}</span><b>${g.name}</b><small>${g.desc}</small>${st.best[k] ? `<em>⭐ ${st.best[k]}%</em>` : ''}</button>`).join('')}</div>`, 'games');
+ $$('.gcard[data-g]').forEach(b => b.onclick = () => { beep('tap'); playFree(b.dataset.g, u); });
+ $$('.gcard[data-l]').forEach(b => b.onclick = () => { beep('tap'); ladder(b.dataset.l); });
+}
+function ladder(kind) {
+ const isV = kind === 'vers', obj = isV ? st.vers : st.mem, max = isV ? VERSE100.length : MEM_LV, nx = ladderNext(obj, max);
+ shell(`<h2 class="title">${isV ? '📜 100 Versículos' : '🃏 Memória com Níveis'}</h2><p class="sub">${isV ? 'Monte cada versículo antes do tempo acabar.' : 'A cada 5 níveis aparecem mais cartas.'} Toque no nível para jogar.</p>
+ <div class="lad ${isV ? 'v' : ''}">${Array.from({ length: max }, (_, i) => { const n = i + 1, sObj = obj[n], lock = n > nx; return `<button class="lb ${sObj ? 'ok' : ''} ${n === nx ? 'now' : ''} ${lock ? 'lock' : ''}" data-n="${n}"><b>${lock ? '🔒' : n}</b>${isV && sObj ? `<small>${esc(refLabel(VERSE100[i]).replace(/ \d+:\d+$/, ''))}</small>` : ''}<i>${sObj ? '★'.repeat(sObj) : ''}</i></button>`; }).join('')}</div>
+ <button class="btn ghost" id="lbk">◀ Voltar aos jogos</button>`, 'games');
+ $('#lbk').onclick = gamesScreen;
+ $$('.lb').forEach(b => b.onclick = () => { const n = +b.dataset.n; if (n > nx) { toast('🔒 Passe o nível anterior primeiro!'); beep('no'); return; } playLadder(kind, n); });
+ const cur = $('.lb.now'); if (cur) setTimeout(() => cur.scrollIntoView({ block: 'center' }), 30);
+}
+function playLadder(kind, n) {
+ if (!useHeart()) return;
+ const isV = kind === 'vers', c = AGE[st.age], obj = isV ? st.vers : st.mem, max = isV ? VERSE100.length : MEM_LV;
+ const fin = sc => {
+  const stars = sc >= .85 ? 3 : sc >= .6 ? 2 : sc >= .3 ? 1 : 0, prev = obj[n] || 0, coins = stars ? 4 + stars * 4 + (prev ? 0 : 6) : 0, pieces = stars >= 2 && !prev ? 1 : 0, xp = 4 + stars * 3;
+  if (stars) obj[n] = Math.max(prev, stars); st.coins += coins; st.pieces += pieces; st.played++; save();
+  rewardScreen({ stars, title: stars ? `Nível ${n} completo!` : 'Quase lá!', msg: isV ? `“${esc(VERSES[VERSE100[n - 1]])}”<br><b>${refLabel(VERSE100[n - 1])}</b>` : `Memória · nível ${n}`, pieces, xp, coins,
+   again: stars && n < max ? [`▶ Nível ${n + 1} · ❤️ 1`, () => playLadder(kind, n + 1)] : ['🔁 Tentar de novo · ❤️ 1', () => playLadder(kind, n)], back: () => ladder(kind), backLabel: '🗂️ Ver os níveis' });
+  addXP(xp);
+ };
+ const quit = () => ladder(kind);
+ if (isV) { const ref = VERSE100[n - 1], t = VERSES[ref], w = t.split(/\s+/).length; tapOrder('verse', `Nível ${n}`, { items: chunkVerse(t, Math.min(c.vchunks + Math.floor(w / 12), 8)), inline: true, sec: Math.round(c.vt + w * 1.5), prompt: `Monte o versículo de <b>${refLabel(ref)}</b>:` }, fin, quit); }
+ else { const L = memLevel(n); G.memory(pick(STORIES), c, fin, quit, { pairs: shuffle(ALLPAIRS).slice(0, L.pairs), time: L.time, label: `Nível ${n} · ${L.pairs} pares` }); }
 }
 function playFree(type, u) {
  if (!useHeart()) return;
@@ -369,7 +411,7 @@ function puzzleScreen() {
  const all = st.big.i >= PUZZLES.length;
  if (all) { shell(`<h2 class="title">🧩 Quebra-cabeças</h2><div class="card center"><div class="ibig">🏆</div><h2>Você completou todos!</h2><p class="note">Novos quebra-cabeças chegam nas próximas versões.</p></div>${album()}`, 'puzzle'); return; }
  const key = PUZZLES[st.big.i], s = STORIES.find(x => x.scene === key), N = BIG.C * BIG.R, placed = st.big.placed;
- const rem = [...Array(N).keys()].filter(k => !placed.includes(k)).sort((a, b) => ((a * 7 + 3) % N) - ((b * 7 + 3) % N));
+ const rem = [...Array(N).keys()].filter(k => !placed.includes(k)).sort((a, b) => ((a * 11 + 3) % N) - ((b * 11 + 3) % N));
  const avail = rem.slice(0, Math.min(st.pieces, rem.length, 8));
  shell(`<h2 class="title">🧩 ${s.title}</h2><div class="prog"><i style="width:${placed.length / N * 100}%"></i><span>${placed.length}/${N} peças</span></div><div class="jb big" id="jb"></div>
  <div class="card mini">${st.pieces ? `Arraste as peças até o lugar certo! Você tem <b>${st.pieces}</b> peça${st.pieces > 1 ? 's' : ''}.` : `<b>Sem peças agora.</b> Ganhe peças abrindo o baú diário, vencendo fases, jogando e lendo o versículo do dia!`}</div>
@@ -377,7 +419,7 @@ function puzzleScreen() {
  const width = Math.min($('.scr').clientWidth - 28, 480);
  jigsaw({ uri: SC.uri(key), C: BIG.C, R: BIG.R, seed: 777 + st.big.i, width, board: $('#jb'), tray: $('#jt'), placed, avail, onPlace: k => {
   st.big.placed.push(k); st.pieces--; save(); renderTop();
-  if (st.big.placed.length >= N) { st.bigDone.push(key); st.big = { i: st.big.i + 1, placed: [] }; st.coins += 50; save(); beep('win'); confetti(); addXP(50); setTimeout(() => { puzzleScreen(); modal(`<img class="scene" src="${SC.uri(key)}"><h2>Quebra-cabeça completo!</h2><p>"${s.title}" entrou no seu álbum. 🪙 +50 moedas!</p><div class="verse">“${esc(VERSES[s.verse])}”<cite>${refLabel(s.verse)}</cite></div><button class="btn" data-close>Amém! 🙌</button>`); }, 900); }
+  if (st.big.placed.length >= N) { st.bigDone.push(key); st.big = { i: st.big.i + 1, placed: [], n: BIG.C * BIG.R }; st.coins += 50; save(); beep('win'); confetti(); addXP(50); setTimeout(() => { puzzleScreen(); modal(`<img class="scene" src="${SC.uri(key)}"><h2>Quebra-cabeça completo!</h2><p>"${s.title}" entrou no seu álbum. 🪙 +50 moedas!</p><div class="verse">“${esc(VERSES[s.verse])}”<cite>${refLabel(s.verse)}</cite></div><button class="btn" data-close>Amém! 🙌</button>`); }, 900); }
   else { const p = $('.prog'); if (p) { p.querySelector('i').style.width = (st.big.placed.length / N * 100) + '%'; p.querySelector('span').textContent = `${st.big.placed.length}/${N} peças`; } if (!$('#jt').children.length) setTimeout(puzzleScreen, 500); }
  } });
 }

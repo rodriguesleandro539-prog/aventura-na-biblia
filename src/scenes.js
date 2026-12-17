@@ -108,7 +108,84 @@ pascoa(){return svg(sky('#ffc078','#fff9db')+`<g opacity=".5">${Array.from({leng
 <ellipse cx="260" cy="215" rx="38" ry="48" fill="#212529"/><ellipse cx="260" cy="215" rx="30" ry="40" fill="#fff9db" opacity=".55"/>
 <path d="M0 250 Q200 230 400 255 L400 300 L0 300Z" fill="#69db7c"/><circle cx="340" cy="232" r="38" fill="#868e96" stroke="#495057" stroke-width="3"/>`+
 P(340,200,.95,ANGEL)+P(80,270,1.2,{robe:'#e64980',scarf:'#ffdeeb',sash:'#fff',arms:'out'})+P(130,272,1.15,{robe:'#1c7ed6',scarf:'#d0ebff',sash:'#fff',arms:'pray',skin:'#b07040'})+
-`<g>${[20,45,170,190,215].map((x,i)=>`<circle cx="${x}" cy="${285-i%2*6}" r="5" fill="${['#ff6b6b','#ffd43b','#f783ac','#ffa94d','#fff'][i]}"/>`).join('')}</g>`);}
+`<g>${[20,45,170,190,215].map((x,i)=>`<circle cx="${x}" cy="${285-i%2*6}" r="5" fill="${['#ff6b6b','#ffd43b','#f783ac','#ffa94d','#fff'][i]}"/>`).join('')}</g>`);},
+eden(){return svg(sky('#8fd3ff','#e6fcf5')+sun(340,50,22)+cloud(80,50,.8)+
+`<path d="M0 150 Q200 110 400 150 L400 300 L0 300Z" fill="#8ce99a"/><path d="M-10 300 Q80 230 150 250 T320 220 T420 240" stroke="#4dabf7" stroke-width="26" fill="none"/><path d="M-10 300 Q80 230 150 250 T320 220 T420 240" stroke="#a5d8ff" stroke-width="8" fill="none" opacity=".7"/>`+
+tree(40,175,1.1)+tree(360,170,1.2)+tree(300,190,.8)+tree(90,200,.7)+
+`<rect x="186" y="110" width="28" height="110" fill="#8d5524" rx="6"/><circle cx="200" cy="95" r="62" fill="#2f9e44"/><circle cx="160" cy="115" r="36" fill="#37b24d"/><circle cx="240" cy="115" r="38" fill="#40c057"/><g fill="#e03131">${[[175,80],[215,70],[240,105],[160,110],[200,125],[225,135]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="7"/>`).join('')}</g>`+
+emo(245,150,26,'🐍')+emo(60,250,30,'🦁')+emo(120,265,26,'🐑')+emo(330,265,30,'🦌')+emo(280,70,18,'🦋')+emo(120,90,16,'🐦')+
+`<g>${[20,150,170,260,385,230].map((x,i)=>`<circle cx="${x}" cy="${285-i%3*6}" r="5" fill="${['#ff6b6b','#ffd43b','#f783ac','#fff','#ffa94d','#d0bfff'][i]}"/>`).join('')}</g>`);},
+
+babel(){const b='#c97b4a',d='#a65f33';return svg(sky('#ffa94d','#ffe8cc')+sun(70,70,26,'#fff3bf')+cloud(300,60,.9,'#fff',.85)+
+`<path d="M0 240 Q200 225 400 240 L400 300 L0 300Z" fill="#e9c46a"/>`+
+[[90,310,240,200],[115,285,200,160],[140,260,160,122],[165,235,122,90],[185,215,90,58]].map(([x0,x1,yb,yt],i)=>`<rect x="${x0}" y="${yt}" width="${x1-x0}" height="${yb-yt}" fill="${i%2?b:d}"/>${Array.from({length:Math.floor((yb-yt)/12)},(_,k)=>`<line x1="${x0}" y1="${yt+k*12}" x2="${x1}" y2="${yt+k*12}" stroke="#7f4a24" stroke-width="1" opacity=".5"/>`).join('')}`).join('')+
+`<rect x="190" y="196" width="20" height="44" fill="#5c3317"/><line x1="215" y1="60" x2="215" y2="95" stroke="#8b5a2b" stroke-width="3"/><line x1="235" y1="60" x2="235" y2="95" stroke="#8b5a2b" stroke-width="3"/><line x1="215" y1="70" x2="235" y2="70" stroke="#8b5a2b" stroke-width="2"/><line x1="215" y1="84" x2="235" y2="84" stroke="#8b5a2b" stroke-width="2"/>`+
+cloud(240,95,.6,'#fff',.9)+[[50,262,'#1971c2'],[340,262,'#e8590c'],[365,268,'#2f9e44'],[30,270,'#862e9c']].map(([x,y,c])=>P(x,y,.55,{robe:c,face:true,arms:'hold'})).join('')+
+`<g fill="${b}">${[[60,275],[72,275],[66,268],[330,280],[342,280]].map(([x,y])=>`<rect x="${x}" y="${y}" width="11" height="7" stroke="#7f4a24" stroke-width=".8"/>`).join('')}</g>`);},
+
+abraao(){return svg(sky('#0b1546','#2c3e7a')+stars(140,11,0,400,0,230)+star5(330,50,10,'#fff3bf')+star5(80,40,8,'#fff3bf')+
+`<path d="M0 230 Q120 205 220 225 T400 215 L400 300 L0 300Z" fill="#1b2a4e"/><path d="M0 260 Q200 245 400 262 L400 300 L0 300Z" fill="#243b6b"/>
+<path d="M260 262 L320 190 L380 262Z" fill="#c9a26b"/><path d="M320 190 L335 262 L305 262Z" fill="#8b5a2b"/>`+emo(60,250,30,'🐪')+emo(110,262,20,'🐑')+
+P(200,272,1.5,{robe:'#6741d9',sash:'#ffd43b',hair:'#e9ecef',beard:true,arms:'up',skin:'#c98b55'}));},
+
+cesto(){return svg(sky('#74c0fc','#fff4e6')+sun(330,55,22)+`<polygon points="40,150 90,90 140,150" fill="#e9b872"/><polygon points="90,90 140,150 105,150" fill="#c98f45"/>`+palm(370,175,.9)+
+`<path d="M0 150 L400 150 L400 300 L0 300Z" fill="#1c7ed6"/>${waves(170,'#339af0',5,40)}<path d="M300 300 Q320 200 400 190 L400 300Z" fill="#e9c46a"/>
+<g stroke="#2b8a3e" stroke-width="4" stroke-linecap="round">${[20,34,48,62,250,264,278].map((x,i)=>`<line x1="${x}" y1="300" x2="${x+(i%2?6:-6)}" y2="${200+i%3*14}"/>`).join('')}</g><g fill="#8b5a2b">${[20,48,264].map(x=>`<ellipse cx="${x-4}" cy="208" rx="4" ry="10"/>`).join('')}</g>
+<ellipse cx="170" cy="235" rx="52" ry="18" fill="#a0703c"/><path d="M118 232 Q170 210 222 232" fill="#c9a26b"/><g stroke="#7a4a1f" stroke-width="1.5">${[130,145,160,175,190,205].map(x=>`<line x1="${x}" y1="226" x2="${x}" y2="250"/>`).join('')}</g><ellipse cx="170" cy="226" rx="30" ry="9" fill="#fff4e6"/><circle cx="152" cy="222" r="9" fill="#e0a370"/><circle cx="149" cy="221" r="1.2" fill="#222"/><circle cx="155" cy="221" r="1.2" fill="#222"/>`+
+P(345,235,1.3,{robe:'#fff',scarf:'#fcc419',sash:'#fcc419',arms:'out',skin:'#b07040'})+P(70,212,.65,{robe:'#e64980',sash:'#fff',long:true,arms:'pray'}));},
+
+mandamentos(){return svg(sky('#343a40','#868e96')+`<path d="M150 40 L170 70 L160 70 L180 105" stroke="#ffe066" stroke-width="4" fill="none"/><path d="M290 30 L275 62 L288 62 L270 95" stroke="#ffe066" stroke-width="4" fill="none"/>`+cloud(120,40,1.4,'#495057')+cloud(260,35,1.5,'#495057')+
+`<path d="M20 300 L200 70 L380 300Z" fill="#8d6e63"/><path d="M200 70 L380 300 L240 300Z" fill="#6d4c41"/><ellipse cx="200" cy="75" rx="60" ry="22" fill="#adb5bd" opacity=".85"/><ellipse cx="200" cy="80" rx="30" ry="10" fill="#ffa94d" opacity=".55"/>`+
+P(200,170,1.05,{robe:'#a0522d',sash:'#ffd43b',beard:true,hair:'#e9ecef',arms:'up',skin:'#c98b55'})+
+`<g transform="translate(200 82)"><path d="M-24 0 L-24 -16 Q-24 -24 -14 -24 Q-4 -24 -4 -16 L-4 0Z" fill="#ced4da" stroke="#868e96"/><path d="M4 0 L4 -16 Q4 -24 14 -24 Q24 -24 24 -16 L24 0Z" fill="#ced4da" stroke="#868e96"/><g stroke="#868e96" stroke-width="1">${[-16,-11,-6].map(y=>`<line x1="-20" y1="${y}" x2="-8" y2="${y}"/><line x1="8" y1="${y}" x2="20" y2="${y}"/>`).join('')}</g></g>`+
+[[60,290,'#e8590c'],[90,295,'#1971c2'],[320,292,'#2f9e44'],[350,296,'#9c36b5'],[300,300,'#f08c00']].map(([x,y,c])=>P(x,y,.5,{robe:c,face:false})).join(''));},
+
+jerico(){return svg(sky('#74c0fc','#fff3bf')+sun(330,50,22)+`<path d="M0 230 L400 230 L400 300 L0 300Z" fill="#e9c46a"/>`+
+`<rect x="80" y="110" width="240" height="120" fill="#d4a373"/>${Array.from({length:12},(_,i)=>`<rect x="${80+i*20}" y="98" width="12" height="14" fill="#d4a373"/>`).join('')}<g stroke="#a67c52" stroke-width="1.2">${Array.from({length:9},(_,k)=>`<line x1="80" y1="${122+k*12}" x2="320" y2="${122+k*12}"/>`).join('')}</g>
+<path d="M150 110 L170 160 L155 190 L180 230" stroke="#5c3a1a" stroke-width="3" fill="none"/><path d="M260 112 L245 150 L262 180 L250 230" stroke="#5c3a1a" stroke-width="3" fill="none"/><rect x="185" y="170" width="30" height="60" fill="#8b5a2b"/>
+<g fill="#d4a373" stroke="#a67c52">${[[120,70,-20],[290,60,25],[200,50,10],[240,85,-30]].map(([x,y,r])=>`<rect x="${x}" y="${y}" width="16" height="10" transform="rotate(${r} ${x} ${y})"/>`).join('')}</g>`+
+[[60,285],[130,290],[270,290],[340,285]].map(([x,y],i)=>P(x,y,.75,{robe:['#fff','#f1f3f5','#fff','#f8f9fa'][i],sash:'#4dabf7',beard:true,arms:'out'})+`<path d="M${x+18} ${y-39} l22 -8 l0 10z" fill="#f59f00"/>`).join('')+emo(200,270,26,'📣'));},
+
+rute(){return svg(sky('#74c0fc','#fff9db')+sun(70,55,24)+`<path d="M0 150 Q200 130 400 150 L400 300 L0 300Z" fill="#f4d35e"/>`+
+`<g stroke="#c9a227" stroke-width="2">${Array.from({length:70},(_,i)=>{const x=(i*29)%400,y=170+(i*37)%120;return `<line x1="${x}" y1="${y+18}" x2="${x+2}" y2="${y}"/><ellipse cx="${x+2}" cy="${y-2}" rx="2.5" ry="6" fill="#e0b400" stroke="none"/>`}).join('')}</g>`+
+P(300,150,.6,{robe:'#2b8a3e',sash:'#fff',beard:true,arms:'down'})+
+P(150,272,1.4,{robe:'#e8590c',scarf:'#fff3bf',sash:'#fff3bf',arms:'hold',skin:'#c98b55'})+`<g transform="translate(150 230)"><g stroke="#c9a227" stroke-width="2">${[-8,-4,0,4,8].map(d=>`<line x1="0" y1="10" x2="${d}" y2="-14"/>`).join('')}</g><g fill="#e0b400">${[-8,-4,0,4,8].map(d=>`<ellipse cx="${d}" cy="-16" rx="2.5" ry="6"/>`).join('')}</g></g>`+
+P(240,272,1.3,{robe:'#5f3dc4',scarf:'#dee2e6',sash:'#fff',arms:'pray'}));},
+
+samuel(){return svg(`<defs><radialGradient id="lg" cx=".7" cy=".35" r=".6"><stop offset="0" stop-color="#ffe8a3"/><stop offset=".4" stop-color="#5c4b8a"/><stop offset="1" stop-color="#1b1640"/></radialGradient></defs><rect width="400" height="300" fill="url(#lg)"/>
+<rect x="40" y="40" width="70" height="90" rx="35" fill="#0b1546"/>${stars(14,5,48,102,50,120)}<circle cx="90" cy="70" r="9" fill="#fff6c9"/>
+<rect x="0" y="240" width="400" height="60" fill="#3b2c5e"/><rect x="270" y="150" width="8" height="90" fill="#c9a227"/><rect x="250" y="236" width="48" height="8" rx="3" fill="#c9a227"/><path d="M262 150 Q274 125 286 150Z" fill="#ffd43b"/><path d="M267 148 Q274 132 281 148Z" fill="#fff3bf"/>
+<rect x="70" y="215" width="150" height="26" rx="8" fill="#8b5a2b"/><rect x="74" y="200" width="142" height="18" rx="8" fill="#e7f5ff"/><ellipse cx="96" cy="200" rx="18" ry="8" fill="#fff"/>`+
+P(120,222,.9,{robe:'#4dabf7',sash:'#fff',hair:'#5a3a22',arms:'up'})+P(350,262,1.15,{robe:'#adb5bd',sash:'#5f3dc4',hair:'#f1f3f5',beard:true,arms:'hold'})+emo(150,150,26,'💬'));},
+
+elias(){const raven=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><ellipse cx="0" cy="0" rx="14" ry="8" fill="#212529"/><path d="M-4 -4 Q-20 -24 -28 -6 Q-14 -8 -4 2Z" fill="#343a40"/><path d="M4 -4 Q18 -26 28 -8 Q14 -8 4 2Z" fill="#343a40"/><circle cx="13" cy="-4" r="6" fill="#212529"/><path d="M18 -4 L26 -2 L18 0Z" fill="#f59f00"/><circle cx="14" cy="-5" r="1.4" fill="#fff"/><ellipse cx="22" cy="4" rx="7" ry="4" fill="#e9b872"/></g>`;return svg(sky('#ffd8a8','#fff4e6')+sun(330,50,22,'#ffe066')+
+`<path d="M0 120 L120 110 L170 300 L0 300Z" fill="#a1887f"/><path d="M400 110 L280 100 L240 300 L400 300Z" fill="#8d6e63"/><path d="M170 300 Q200 220 230 300Z" fill="#4dabf7"/><path d="M150 300 Q200 180 250 300" stroke="#74c0fc" stroke-width="10" fill="none" opacity=".6"/>
+<g fill="#795548">${[[40,200,22],[90,240,16],[330,220,20],[360,260,14]].map(([x,y,r])=>`<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r*.7}"/>`).join('')}</g>`+
+P(110,262,1.3,{robe:'#795548',sash:'#ffd43b',hair:'#495057',beard:true,arms:'out',kneel:true,skin:'#c98b55'})+raven(200,80,1.2)+raven(280,130,.9));},
+
+ester(){return svg(`<rect width="400" height="300" fill="#f3d9fa"/><rect y="230" width="400" height="70" fill="#c5a3e0"/>${[30,110,290,370].map(x=>`<rect x="${x-12}" y="20" width="24" height="210" fill="#fff4e6"/><rect x="${x-18}" y="14" width="36" height="12" fill="#e9c46a"/><rect x="${x-18}" y="226" width="36" height="10" fill="#e9c46a"/>`).join('')}
+<path d="M0 0 Q60 60 0 150Z" fill="#7048e8"/><path d="M400 0 Q340 60 400 150Z" fill="#7048e8"/><rect x="250" y="120" width="100" height="110" rx="10" fill="#c9a227"/><rect x="260" y="130" width="80" height="60" rx="8" fill="#e03131"/>`+
+P(300,225,1.2,{robe:'#1971c2',sash:'#ffd43b',beard:true,hair:'#212529',arms:'out',skin:'#c98b55'})+`<path d="M286 140 L290 128 L296 136 L300 124 L304 136 L310 128 L314 140Z" fill="#fcc419"/><line x1="328" y1="164" x2="210" y2="150" stroke="#fcc419" stroke-width="4" stroke-linecap="round"/><circle cx="208" cy="150" r="6" fill="#fcc419"/>`+
+P(170,262,1.45,{robe:'#9c36b5',scarf:'#e599f7',sash:'#fcc419',arms:'out',skin:'#d9a066'})+`<path d="M160 162 L163 152 L168 158 L170 148 L172 158 L177 152 L180 162Z" fill="#fcc419"/>`);},
+
+pesca(){return svg(sky('#ff8787','#ffe3e3')+sun(70,120,30,'#fff3bf')+waves(150,'#1971c2',5,40)+
+`<path d="M40 190 L190 190 L172 222 L58 222Z" fill="#8b5a2b"/><path d="M220 196 L370 196 L352 228 L238 228Z" fill="#a0703c"/>`+
+P(90,190,1.05,Object.assign({arms:'out'},JESUS))+P(150,190,.95,{robe:'#1864ab',sash:'#fff',beard:true,hair:'#212529',arms:'pray',kneel:true})+
+P(270,196,.7,{robe:'#e8590c',beard:true,arms:'up'})+P(320,196,.7,{robe:'#2f9e44',beard:true,arms:'up'})+waves(240,'#339af0',6,50)+`<path d="M120 222 Q160 270 230 228" fill="rgba(255,255,255,.25)" stroke="#e9ecef" stroke-width="1.5"/><g stroke="#e9ecef" stroke-width="1" opacity=".8">${[130,150,170,190,210].map(x=>`<line x1="${x}" y1="224" x2="${x+4}" y2="${262-Math.abs(x-170)*.4}"/>`).join('')}</g>`+
+[[140,248],[165,256],[190,250],[155,240],[180,240],[205,238]].map(([x,y])=>emo(x,y,16,'🐟')).join(''));},
+
+samaritano(){return svg(sky('#74c0fc','#fff9db')+sun(330,50,22)+`<path d="M0 160 Q120 120 250 150 T400 140 L400 300 L0 300Z" fill="#c0eb75"/><path d="M0 260 Q200 200 400 230 L400 300 L0 300Z" fill="#94d82d"/>
+<path d="M-20 300 Q150 220 260 200 T420 170" stroke="#e9c46a" stroke-width="40" fill="none"/>
+<rect x="300" y="100" width="70" height="50" fill="#fff4e6"/><polygon points="292,102 335,74 378,102" fill="#c0392b"/><rect x="325" y="122" width="16" height="28" fill="#8b5a2b"/>`+emo(250,232,44,'🐴')+
+`<g transform="rotate(-80 120 250)">${P(120,250,1.1,{robe:'#adb5bd',sash:'#868e96',beard:true,face:true,arms:'down'})}</g><rect x="58" y="226" width="14" height="5" rx="2" fill="#fff" transform="rotate(-10 65 228)"/>`+
+P(170,262,1.25,{robe:'#e67700',sash:'#fff',beard:true,hair:'#3b2314',arms:'hold',kneel:true,skin:'#b07040'})+P(40,170,.45,{robe:'#fff',face:false})+P(70,165,.45,{robe:'#868e96',face:false}));},
+
+zaqueu(){return svg(sky('#74c0fc','#fff9db')+sun(60,45,20)+`<path d="M0 230 Q200 215 400 232 L400 300 L0 300Z" fill="#e9c46a"/>`+
+`<path d="M250 300 L262 140 Q240 120 210 125 M262 150 Q290 110 330 120 M262 180 Q230 170 205 180" stroke="#8d5524" stroke-width="14" fill="none" stroke-linecap="round"/><circle cx="265" cy="95" r="70" fill="#2f9e44"/><circle cx="205" cy="125" r="38" fill="#37b24d"/><circle cx="330" cy="115" r="40" fill="#40c057"/><circle cx="290" cy="60" r="40" fill="#51cf66"/>`+
+P(225,152,.85,{robe:'#5f3dc4',sash:'#fcc419',beard:true,hair:'#3b2314',arms:'out'})+
+P(130,280,1.35,Object.assign({arms:'up'},JESUS))+
+(()=>{let s='';const sk=['#f1c27d','#e0ac69','#c68642','#8d5524'];for(let i=0;i<14;i++){const x=10+i*28+(i%2)*6,y=262+(i%3)*8;if(x>95&&x<165)continue;s+=`<rect x="${x-7}" y="${y}" width="14" height="22" rx="5" fill="${['#e03131','#1c7ed6','#f08c00','#9c36b5','#2f9e44'][i%5]}"/><circle cx="${x}" cy="${y-4}" r="6" fill="${sk[i%4]}"/>`;}return s;})());}
+
 };
 const cache={};
 return {svg:(k)=>S[k](), uri:(k)=>cache[k]||(cache[k]='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(S[k]()))};
